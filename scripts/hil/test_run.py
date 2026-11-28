@@ -13,7 +13,7 @@ from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failu
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
 from run import test_peer_onboarding as run_peer_onboarding
 from run import confirm_sync_command, test_sync_fresh as run_sync_fresh
-from run import run_reboot
+from run import run_reboot, sample_private_mode
 from run import decode_quiet_receipt, quiet_criteria, quiet_fixture, quiet_summary, validate_quiet_baseline, run_scenarios, pairs, test_shared_rule_recovery as run_shared_rule_recovery
 
 from setup_bench import observer_secret
@@ -47,6 +47,28 @@ class AdvertPolicyTest(unittest.TestCase):
         self.assertEqual(report["cases"][0]["status"], "SKIP")
         self.assertIn("private channels only", report["cases"][0]["reason"])
         self.assertEqual(report["samples"], [])
+
+
+class PrivateModeSuiteTest(unittest.TestCase):
+    def test_multiple_receptions_can_record_one_or_more_policy_drops(self):
+        devices = {role: Mock() for role in ROLES}
+        before = {"flood_rx": 0, "flood_tx": 0, "group_text_admitted_ms": 0, "identity": 0}
+        after = {**before, "flood_rx": 2, "identity": 1}
+        repeated = {**after, "identity": 2}
+        with patch("run.private_group_counters", side_effect=[before, before, after, repeated]), \
+                patch("run.time.sleep"):
+            sample_private_mode(devices, 2, "protected", {"samples": []})
+
+    def test_zero_transmits_without_a_drop_cannot_prove_containment(self):
+        devices = {role: Mock() for role in ROLES}
+        before = {"flood_rx": 0, "flood_tx": 0, "group_text_admitted_ms": 0, "identity": 0}
+        after = {**before, "flood_rx": 1}
+        report = {"samples": []}
+        with patch("run.private_group_counters", side_effect=[before, before, after, after]), \
+                patch("run.time.sleep"):
+            with self.assertRaisesRegex(Failure, "expected private group forwarding outcome in protected"):
+                sample_private_mode(devices, 2, "protected", report)
+        self.assertEqual(report["samples"][0]["deltas"]["R1"]["flood_rx"], 1)
 
 
 class RebootSuiteTest(unittest.TestCase):

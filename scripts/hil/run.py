@@ -641,6 +641,79 @@ def prepare_quiet(devices, report, config):
     return config["bench_channel_slots"]
 
 
+def private_group_counters(device):
+    group = pairs(device.cli("rules drops group-text"))
+    return {**device.stats(), "group_text_admitted_ms": int(group["admitted-ms"])}
+
+
+def sample_private_mode(devices, slot, mode, report):
+    before = {role: private_group_counters(devices[role]) for role in REPEATERS}
+    text = f"HIL private {mode} {uuid.uuid4().hex[:8]}".encode("ascii")
+    payload = bytes((SEND_CHANNEL_TEXT, 0, slot)) + struct.pack("<I", int(time.time())) + text
+    devices["ACTOR"].request(payload, 0)
+    time.sleep(8)
+    after = {role: private_group_counters(devices[role]) for role in REPEATERS}
+    deltas = {role: {field: (after[role][field] - value) & 0xffffffff
+                     for field, value in before[role].items()} for role in REPEATERS}
+    report["samples"].append({"type": "private group text", "sender": "ACTOR", "mode": mode, "deltas": deltas})
+    for role, counters in deltas.items():
+        if mode == "normal":
+            passed = (counters["flood_rx"] >= 1 and counters["flood_tx"] == 1
+                      and counters["group_text_admitted_ms"] > 0
+                      and counters["identity"] == counters["locked"] == 0)
+        else:
+            drop = "identity" if mode == "protected" else "locked"
+            # One queued message can appear in multiple received frames.
+            passed = (1 <= counters[drop] <= counters["flood_rx"]
+                      and counters["flood_tx"] == counters["group_text_admitted_ms"] == 0)
+        if not passed:
+            raise Failure(f"{role} did not record the expected private group forwarding outcome in {mode}.")
+
+
+def run_private_modes(devices, report, config):
+    report["quiet_fixture"] = quiet_fixture(devices, config)
+    starting = {role: pairs(devices[role].cli("rules subnet mode")) for role in REPEATERS}
+    for role, state in starting.items():
+        device = devices[role]
+        if state.get("local") != "normal" or state.get("effective") != "normal":
+            raise Skip(f"{role} must start in local and effective Normal.")
+        if any(device.cli(f"get {interval}").lstrip("> ") != "0"
+               for interval in ("advert.interval", "flood.advert.interval")):
+            raise Skip(f"{role} must have periodic adverts disabled.")
+    report["private_modes_policy_before"] = starting
+    slot = config["bench_channel_slots"]["ACTOR"]
+    devices["ACTOR"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
+    touched = set()
+    try:
+        sample_private_mode(devices, slot, "normal", report)
+        for mode in ("protected", "locked"):
+            for role in REPEATERS:
+                device = devices[role]
+                touched.add(role)
+                report["cleanup"][role] = "restore local Normal mode"
+                if (device.cli(f"rules mode {mode}") != "OK"
+                        or pairs(device.cli("rules subnet mode")).get("effective") != mode):
+                    raise Failure(f"{role} did not confirm effective {mode} mode.")
+            sample_private_mode(devices, slot, mode, report)
+    finally:
+        observed = report["private_modes_policy_after"] = {}
+        for role in REPEATERS:
+            device = devices[role]
+            try:
+                if role in touched:
+                    device.cli("rules mode normal")
+                observed[role] = pairs(device.cli("rules subnet mode"))
+                if observed[role] != starting[role]:
+                    raise Failure("policy differs from starting state")
+                if role in touched:
+                    report["cleanup"][role] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                report["cleanup"][role] = "verify local Normal and original signed subnet revision"
+        if any(value != "restored" for value in report["cleanup"].values()):
+            raise Failure("Private mode test policy restore could not be verified.")
+    sample_private_mode(devices, slot, "normal", report)
+
+
 def run_quiet_probe(devices, report, config):
     slots = prepare_quiet(devices, report, config)
     devices["ADMIN"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
@@ -1236,7 +1309,8 @@ def main():
     actions.add_argument("--pin", action="store_true", help="Pin verified USB identities in the private config.")
     actions.add_argument("--preflight", action="store_true", help="Check bench prerequisites without transmitting.")
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
-    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot", "identity"))
+    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot",
+                                            "private-modes", "identity"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1321,6 +1395,14 @@ def main():
                     stage = "USB reboot"
                     run_reboot(devices, report, config)
                     report.update(status="PASS", reason="Both repeater identities and saved settings survived USB reboot.")
+                elif args.suite == "private-modes":
+                    if not args.isolated_rf:
+                        raise Skip("Private mode trials require the isolated RF fixture.")
+                    stage = "RF"
+                    report["isolated_rf"] = True
+                    run_private_modes(devices, report, config)
+                    report.update(status="PASS", reason="Both repeaters forwarded private text in Normal, "
+                                  "held it in Protected and Locked, and resumed forwarding after restore.")
                 elif args.suite in ("quiet", "quiet-probe"):
                     if not args.isolated_rf:
                         raise Skip("Quiet measurement requires the isolated four-device RF topology.")
