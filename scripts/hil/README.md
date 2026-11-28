@@ -70,6 +70,20 @@ After installing the pinned SaveMeshcore builds on R1 and R2, keep the same four
 
 Run the second command after restoring the Hardened bench images. Inspect both reports for matching radio and inherited filter settings before the RF comparison. Baseline preflight recognizes the control firmware's CLI profile. The report identifies the configured images by the hashes entered by the operator. Both commands require all four devices and perform no RF trials or flashing.
 
+### RAK 1W application rollback and restore
+
+On the approved isolated four-device fixture, start with the pinned Hardened images installed. Supply the two application-only RAK DFU ZIPs and the expected baseline hash from the build comparison. The Alpha image must match the existing R1 hash in the local config.
+
+```sh
+./scripts/hil/bench.sh flash-rak-rollback --isolated-rf \
+  --nrfutil /path/to/platformio/packages/tool-adafruit-nrfutil/adafruit-nrfutil.py \
+  --alpha /path/to/hardened/RAK_3401_repeater.zip \
+  --baseline /path/to/baseline/RAK_3401_repeater.zip \
+  --baseline-sha256 <expected-baseline-sha256> --report out/hil/rak-rollback
+```
+
+The command verifies the RAK USB serial and physical port through DFU, compares the primary identity and inherited settings under SaveMeshcore, and restores the Alpha package even when the baseline check fails. The RAK firmware schedules a zero-hop startup advert. The final preflight waits for the startup queue to drain before checking the restored policy. If cleanup fails, use the saved Alpha application ZIP to recover the pinned RAK and verify its original identity and policy over USB.
+
 ### Quiet delivery comparison
 
 In the isolated setup, arrange the radios so the receiving companion hears the sender through R1 and R2 in sequence. The comparison uses the shared private channel from `bench.sh setup`, with the saved slot on each companion. Use the same scoped fixture, channel, inherited filters and radio settings for both firmware profiles. Check the private channel and scope over USB with `./scripts/hil/bench.sh preflight --check-quiet-config`. Add `--baseline` when SaveMeshcore is installed. Confirm the duty cycle for the configured radio settings and reserve the ACTOR inbox before setting `test_only_inbox` to true under its role. Use `--suite quiet-probe --isolated-rf` to send one ordinary private message and check the path before a timed run.
