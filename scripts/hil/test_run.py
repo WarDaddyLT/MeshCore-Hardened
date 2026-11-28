@@ -1,3 +1,4 @@
+from hashlib import sha256
 import json
 import stat
 from pathlib import Path
@@ -11,7 +12,7 @@ from run import RAW_RX, ROLES, Skip, decode_advert, decode_public_text, find_una
 from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failure, decode_cli_reply, find_unacknowledged_rule
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
 from run import test_peer_onboarding as run_peer_onboarding
-from run import decode_quiet_receipt, quiet_criteria, quiet_summary, run_scenarios, pairs, test_shared_rule_recovery as run_shared_rule_recovery
+from run import decode_quiet_receipt, quiet_criteria, quiet_fixture, quiet_summary, validate_quiet_baseline, run_scenarios, pairs, test_shared_rule_recovery as run_shared_rule_recovery
 
 from setup_bench import observer_secret
 
@@ -50,12 +51,38 @@ class QuietDeliveryTest(unittest.TestCase):
     def test_receipt_matches_stock_channel_frame_and_ignores_other_messages(self):
         timestamp = 1795000020
         text = b"HIL quiet 82fa0a29"
-        data = bytes((0, 0x42, 0)) + timestamp.to_bytes(4, "little") + b"Bench: " + text
-        self.assertEqual(decode_quiet_receipt(bytes((8,)) + data, text, timestamp), 2)
-        self.assertEqual(decode_quiet_receipt(bytes((17, 0, 0, 0)) + data, text, timestamp), 2)
-        self.assertIsNone(decode_quiet_receipt(bytes((17, 0)) + data, text, timestamp))
-        self.assertIsNone(decode_quiet_receipt(bytes((8,)) + data, text, timestamp + 1))
-        self.assertIsNone(decode_quiet_receipt(bytes((8,)) + data, b"unrelated", timestamp))
+        data = bytes((2, 0x42, 0)) + timestamp.to_bytes(4, "little") + b"Bench: " + text
+        self.assertEqual(decode_quiet_receipt(bytes((8,)) + data, 2, text, timestamp), 2)
+        self.assertEqual(decode_quiet_receipt(bytes((17, 0, 0, 0)) + data, 2, text, timestamp), 2)
+        self.assertIsNone(decode_quiet_receipt(bytes((17, 0)) + data, 2, text, timestamp))
+        self.assertIsNone(decode_quiet_receipt(bytes((8,)) + data, 1, text, timestamp))
+        self.assertIsNone(decode_quiet_receipt(bytes((8,)) + data, 2, text, timestamp + 1))
+        self.assertIsNone(decode_quiet_receipt(bytes((8,)) + data, 2, b"unrelated", timestamp))
+
+    def test_private_fixture_checks_different_slots_and_matching_scope(self):
+        scope = "hardened"
+        scope_record = bytes((28,)) + scope.encode().ljust(31, b"\0") + sha256(b"#hardened").digest()[:16]
+        private = bytes(range(16))
+
+        def companion(slot, key):
+            records = {bytes((31, slot)): bytes((18, slot)) + b"Bench Private".ljust(32, b"\0") + key,
+                       bytes((64,)): scope_record}
+            return SimpleNamespace(details={"channel_slots": 40, "path_hash_bytes": 2}, request=lambda command, _: records[command])
+
+        readback = {"region list allowed": scope, "region get *": "*", "get repeat": "> on"}
+        repeater = SimpleNamespace(cli=readback.__getitem__,
+                                   details={"path_hash_bytes": 2, "configured_firmware_sha256": "a" * 64,
+                                            "configured_firmware_git_sha": "b" * 40})
+        config = {"bench_scope": scope, "bench_channel_slots": {"ADMIN": 1, "ACTOR": 2}}
+        devices = {"R1": repeater, "R2": repeater, "ADMIN": companion(1, private), "ACTOR": companion(2, private)}
+        fixture = quiet_fixture(devices, config)
+        baseline = {"status": "PASS", "operation": "quiet", "repeater_profile": "savemeshcore",
+                    "samples": [{"delivered": True, "latency_s": 1}] * 20}
+        with self.assertRaisesRegex(Skip, "same private channel"):
+            validate_quiet_baseline(baseline, {"quiet_fixture": fixture})
+        devices["ACTOR"] = companion(2, b"a" * 16)
+        with self.assertRaisesRegex(Skip, "same private test channel"):
+            quiet_fixture(devices, config)
 
     def test_quiet_thresholds_keep_missed_sends_in_the_denominator(self):
         def results(good, seconds):
@@ -73,7 +100,7 @@ class QuietDeliveryTest(unittest.TestCase):
 class RepeaterPreflightTest(unittest.TestCase):
     def repeater(self, policy):
         response = {"get role": "> repeater", "get public.key": "> " + "ab" * 32,
-                    "get radio": "> 869.525, 250, 10, 5", "board": "RAK3401",
+                    "get radio": "> 869.525, 250, 10, 5", "get path.hash.mode": "> 1", "board": "RAK3401",
                     "ver": "test", "rules status": policy, "filter": "> 1byte off, data on, public off"}
         return SimpleNamespace(name="R1", cli=response.__getitem__)
 

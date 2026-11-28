@@ -37,6 +37,9 @@ SEND_CHANNEL_TEXT = 3
 NEXT_MESSAGE = 10
 GET_CONTACT = 30
 GET_CHANNEL = 31
+SET_SCOPE_OVERRIDE = 54
+SET_PATH_HASH_MODE = 61
+GET_DEFAULT_SCOPE = 64
 CONTACT_INFO = 3
 TEXT_SENT = 6
 CONTACT_MESSAGE = 7
@@ -47,7 +50,8 @@ CHANNEL_MESSAGE_V3 = 17
 CLI_REPLY = 1
 CLI_COMMAND = 3
 CHANNEL_INFO = 18
-PUBLIC_KEY = bytes.fromhex("8b3387e9c5cd6a6ac9e5edbaa115cd72")
+DEFAULT_SCOPE_INFO = 28
+PUBLIC_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
 DEVICE_INFO = 13
 SELF_INFO = 5
 RAW_RX = 0x88
@@ -115,14 +119,14 @@ def decode_public_text(frame):
     return sha256(payload).hexdigest()[:16], path
 
 
-def decode_quiet_receipt(frame, text, timestamp):
+def decode_quiet_receipt(frame, slot, text, timestamp):
     if not frame or frame[0] not in (CHANNEL_MESSAGE, CHANNEL_MESSAGE_V3):
         return None
     offset = 4 if frame[0] == CHANNEL_MESSAGE_V3 else 1
-    if len(frame) <= offset + 7 or frame[offset] != 0 or frame[offset + 2] != 0:
+    if len(frame) <= offset + 7 or frame[offset] != slot or frame[offset + 2] != 0:
         return None
     path = frame[offset + 1]
-    if path == 0xff or struct.unpack_from("<I", frame, offset + 3)[0] != timestamp:
+    if path >> 6 != 1 or struct.unpack_from("<I", frame, offset + 3)[0] != timestamp:
         return None
     if not frame[offset + 7:].endswith(b": " + text):
         return None
@@ -263,6 +267,7 @@ class Device:
             radio = self.cli("get radio").lstrip("> ").split(",")
             self.details = {
                 "board": self.cli("board"), "version": self.cli("ver"),
+                "path_hash_bytes": int(self.cli("get path.hash.mode").lstrip("> ")) + 1,
                 "radio": [round(float(radio[0]) * 1000), round(float(radio[1]) * 1000),
                           int(radio[2]), int(radio[3])],
             }
@@ -291,6 +296,7 @@ class Device:
                 "version": info[60:80].split(b"\0", 1)[0].decode("ascii", "replace"),
                 "radio": list(struct.unpack_from("<IIBB", state, 48)),
                 "channel_slots": info[3],
+                "path_hash_bytes": info[81] + 1 if len(info) > 81 else None,
             }
             if len(info) > 80 and info[80]:
                 raise Skip(f"{self.name} has companion repeating enabled.")
@@ -581,34 +587,79 @@ def validate_quiet_baseline(baseline, current):
             or baseline.get("repeater_profile") != "savemeshcore"
             or len(baseline.get("samples", ())) != QUIET_TRIALS):
         raise Skip("A complete SaveMeshcore quiet comparison report is required.")
+    if baseline.get("quiet_fixture") != current["quiet_fixture"]:
+        raise Skip("The baseline must use the same private channel and flood scope.")
     for role in ROLES:
-        old, new = baseline["devices"][role], current[role]
-        keys = ("board", "radio", "key_fingerprint", "filters") if role in REPEATERS else (
-            "board", "radio", "key_fingerprint", "version")
+        old, new = baseline["devices"][role], current["devices"][role]
+        keys = ("board", "radio", "key_fingerprint", "path_hash_bytes")
+        keys += ("filters",) if role in REPEATERS else ("version",)
         if any(old.get(key) != new.get(key) for key in keys):
             raise Skip(f"{role} identity, radio settings, or comparison profile differs from the baseline.")
     return quiet_summary(baseline["samples"])
 
 
-def run_quiet(devices, report, baseline_report):
-    receiver = devices["ACTOR"]
-    if not receiver.test_only_inbox:
-        raise Skip("Quiet comparison requires a dedicated ACTOR inbox and test_only_inboxes=true.")
+def quiet_fixture(devices, config):
+    if any(device.details.get("path_hash_bytes") != 2 for device in devices.values()):
+        raise Skip("The quiet fixture requires 2-byte path hashes on all four devices.")
+    scope = config.get("bench_scope", "")
+    if not re.fullmatch(r"[a-z0-9_-]{1,15}", scope):
+        raise Skip("Set up the private channel and flood scope with bench.sh setup.")
+    scope_key = sha256(f"#{scope}".encode()).digest()[:16]
+    slots = config.get("bench_channel_slots", {})
+    keys = set()
     for role in ("ADMIN", "ACTOR"):
-        channel = devices[role].request(bytes((GET_CHANNEL, 0)), CHANNEL_INFO)
-        if len(channel) < 50 or channel[34:50] != PUBLIC_KEY:
-            raise Skip(f"{role} needs the stock Public channel in slot 0.")
+        device = devices[role]
+        slot = slots.get(role)
+        if type(slot) is not int or not 0 <= slot < device.details["channel_slots"]:
+            raise Skip(f"{role} needs a saved private channel slot from bench.sh setup.")
+        channel = device.request(bytes((GET_CHANNEL, slot)), CHANNEL_INFO)
+        key = channel[34:50]
+        if len(channel) < 50 or channel[1] != slot or not channel[2] or not any(key) or key == PUBLIC_KEY:
+            raise Skip(f"{role} is missing the private test channel in its saved slot.")
+        keys.add(key)
+        status = device.request(bytes((GET_DEFAULT_SCOPE,)), DEFAULT_SCOPE_INFO)
+        if status[1:32].split(b"\0", 1)[0] != scope.encode() or status[32:48] != scope_key:
+            raise Skip(f"{role} does not have the configured bench flood scope.")
+    if len(keys) != 1:
+        raise Skip("Both companions must have the same private test channel.")
     for role in REPEATERS:
-        details = devices[role].details
-        if not details.get("configured_firmware_sha256") or not details.get("configured_firmware_git_sha"):
+        device = devices[role]
+        if (device.cli("region list allowed") != scope or device.cli("region get *") != "*"
+                or device.cli("get repeat") != "> on"):
+            raise Skip(f"{role} must repeat only the configured bench flood scope.")
+        if not device.details.get("configured_firmware_sha256") or not device.details.get("configured_firmware_git_sha"):
             raise Skip(f"Record the installed {role} image hash and source commit in the local config.")
-        if details["filters"]["public"] != "off":
-            raise Skip(f"{role} must start with Public filtering off for quiet comparison.")
-    reference = validate_quiet_baseline(baseline_report, report["devices"]) if baseline_report is not None else None
+    channel_id = sha256(b"meshcore-hil-quiet-private:" + keys.pop()).hexdigest()[:16]
+    return {"scope": scope, "private_channel_fingerprint": channel_id}
+
+
+def prepare_quiet(devices, report, config):
+    if not devices["ACTOR"].test_only_inbox:
+        raise Skip("Quiet comparison requires the ACTOR inbox to be reserved for the bench.")
+    report["quiet_fixture"] = quiet_fixture(devices, config)
+    return config["bench_channel_slots"]
+
+
+def run_quiet_probe(devices, report, config):
+    slots = prepare_quiet(devices, report, config)
+    devices["ADMIN"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
+    sample = quiet_trial(devices, 1, slots["ADMIN"], slots["ACTOR"])
+    report["samples"].append(sample)
+    if sample["hops"] is None:
+        raise Failure("Client B did not receive the private topology probe.")
+    if not sample["delivered"]:
+        raise Skip(f"Client B received the private probe with {sample['hops']} hops. "
+                   "The comparison requires exactly two hops and both repeater transmissions.")
+
+
+def run_quiet(devices, report, baseline_report, config):
+    slots = prepare_quiet(devices, report, config)
+    reference = validate_quiet_baseline(baseline_report, report) if baseline_report is not None else None
+    devices["ADMIN"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
 
     for index in range(QUIET_TRIALS):
         sent_at = time.monotonic()
-        report["samples"].append(quiet_trial(devices, index + 1))
+        report["samples"].append(quiet_trial(devices, index + 1, slots["ADMIN"], slots["ACTOR"]))
         if index + 1 < QUIET_TRIALS:
             time.sleep(max(0, QUIET_INTERVAL_SECONDS - (time.monotonic() - sent_at)))
     summary = quiet_summary(report["samples"])
@@ -622,19 +673,19 @@ def run_quiet(devices, report, baseline_report):
         raise Failure("SaveMeshcore recorded no routed companion deliveries.")
 
 
-def quiet_trial(devices, sequence):
+def quiet_trial(devices, sequence, sender_slot, receiver_slot):
     sender, receiver = devices["ADMIN"], devices["ACTOR"]
     before = {role: int(json.loads(devices[role].cli("stats-packets"))["flood_tx"]) for role in REPEATERS}
     text = f"HIL quiet {uuid.uuid4().hex[:8]}".encode("ascii")
     timestamp = int(time.time())
     started = time.monotonic()
-    sender.request(bytes((SEND_CHANNEL_TEXT, 0, 0)) + struct.pack("<I", timestamp) + text, 0)
+    sender.request(bytes((SEND_CHANNEL_TEXT, 0, sender_slot)) + struct.pack("<I", timestamp) + text, 0)
     hops, latency = None, None
     while time.monotonic() - started < 15:
         frame = receiver.request(bytes((NEXT_MESSAGE,)),
                                  (NO_MORE_MESSAGES, CHANNEL_MESSAGE, CHANNEL_MESSAGE_V3,
                                   CONTACT_MESSAGE, CONTACT_MESSAGE_V3))
-        hops = decode_quiet_receipt(frame, text, timestamp)
+        hops = decode_quiet_receipt(frame, receiver_slot, text, timestamp)
         if hops is not None:
             latency = round(time.monotonic() - started, 3)
             break
@@ -1067,8 +1118,10 @@ def main():
     actions.add_argument("--pin", action="store_true", help="Pin verified USB identities in the private config.")
     actions.add_argument("--preflight", action="store_true", help="Check bench prerequisites without transmitting.")
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
-    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "identity"))
+    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "identity"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
+    parser.add_argument("--check-quiet-config", action="store_true",
+                        help="Check the private channel and scope during USB preflight.")
     parser.add_argument("--baseline", action="store_true",
                         help="Select the SaveMeshcore firmware profile for preflight or quiet measurement.")
     parser.add_argument("--baseline-report", type=Path, help="Use a prior SaveMeshcore quiet JSON report.")
@@ -1077,8 +1130,10 @@ def main():
     parser.add_argument("--isolated-rf", action="store_true",
                         help="Confirm legal settings and RF isolation and authorize temporary local bench settings.")
     args = parser.parse_args()
-    if args.baseline and not (args.preflight or args.suite == "quiet"):
-        parser.error("--baseline requires --preflight or --suite quiet")
+    if args.check_quiet_config and not args.preflight:
+        parser.error("--check-quiet-config requires --preflight")
+    if args.baseline and not (args.preflight or args.suite in ("quiet", "quiet-probe")):
+        parser.error("--baseline requires --preflight, --suite quiet, or --suite quiet-probe")
     if args.suite == "quiet" and args.baseline == bool(args.baseline_report):
         parser.error("Quiet measurement requires either --baseline or --baseline-report")
     if args.baseline_report and args.suite != "quiet":
@@ -1104,13 +1159,12 @@ def main():
         if not args.config.is_file():
             raise Skip("Copy hil_config.example.json to your local config and fill in the USB selectors.")
         config = json.loads(args.config.read_text())
-        if config.get("private_channel_only") is True and args.suite == "quiet":
-            raise Skip("This quiet suite requires the Public channel. The fixture allows private channels only.")
         with ExitStack() as stack:
             devices = {}
             for role, port in select_ports(config).items():
                 device = Device(role, port)
-                device.test_only_inbox = config.get("test_only_inboxes") is True
+                device.test_only_inbox = (config.get("test_only_inboxes") is True
+                                          or config["roles"][role].get("test_only_inbox") is True)
                 stack.callback(device.usb.close)
                 devices[role] = device
             time.sleep(1)
@@ -1141,9 +1195,11 @@ def main():
             else:
                 preflight(devices, config, baseline=args.baseline)
                 if args.preflight:
+                    if args.check_quiet_config:
+                        report["quiet_fixture"] = quiet_fixture(devices, config)
                     profile = "SaveMeshcore baseline" if args.baseline else "Hardened"
                     report.update(status="PASS", reason=f"Four-device {profile} preflight passed. RF not run.")
-                elif args.suite == "quiet":
+                elif args.suite in ("quiet", "quiet-probe"):
                     if not args.isolated_rf:
                         raise Skip("Quiet measurement requires the isolated four-device RF topology.")
                     baseline = json.loads(args.baseline_report.read_text()) if args.baseline_report else None
@@ -1151,8 +1207,12 @@ def main():
                         raise Skip("The SaveMeshcore quiet report must be a JSON object.")
                     stage = "RF"
                     report["isolated_rf"] = True
-                    run_quiet(devices, report, baseline)
-                    report.update(status="PASS", reason="Quiet stock-client delivery measurement recorded.")
+                    if args.suite == "quiet-probe":
+                        run_quiet_probe(devices, report, config)
+                        report.update(status="PASS", reason="Private probe reached Client B through both repeaters.")
+                    else:
+                        run_quiet(devices, report, baseline, config)
+                        report.update(status="PASS", reason="Quiet stock-client delivery measurement recorded.")
                 else:
                     selected = tuple(SCENARIOS) if args.all else (args.suite or "actor",)
                     if any(name not in SCENARIOS and name not in PREPARED_SCENARIOS for name in selected):
