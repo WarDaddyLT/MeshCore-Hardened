@@ -72,7 +72,7 @@ Run the second command after restoring the Hardened bench images. Inspect both r
 
 ### Quiet delivery comparison
 
-In the isolated setup, arrange the radios so the receiving companion hears the sender through R1 and R2 in sequence. The comparison uses the stock Public channel in slot 0 on both companions. Keep Public filtering off on both repeaters and use matching inherited filters and radio settings for both runs. Confirm the duty cycle for the configured radio settings and reserve the ACTOR inbox for the test before setting `test_only_inboxes` to true.
+In the isolated setup, arrange the radios so the receiving companion hears the sender through R1 and R2 in sequence. The comparison uses the shared private channel from `bench.sh setup`, with the saved slot on each companion. Use the same scoped fixture, channel, inherited filters and radio settings for both firmware profiles. Check the private channel and scope over USB with `./scripts/hil/bench.sh preflight --check-quiet-config`. Add `--baseline` when SaveMeshcore is installed. Confirm the duty cycle for the configured radio settings and reserve the ACTOR inbox for the test before setting `test_only_inboxes` to true.
 
 ```sh
 ./scripts/hil/bench.sh run --suite quiet --baseline --isolated-rf --report out/hil/quiet-baseline

@@ -13,7 +13,8 @@ import struct
 import time
 
 from run import (APP_START, CHANNEL_INFO, CONFIG, GET_CHANNEL, REPEATERS, ROLES, SELF_INFO,
-                 SEND_CHANNEL_TEXT, Device, Failure, Skip, pin_keys, preflight, select_ports, serial)
+                 DEFAULT_SCOPE_INFO, GET_DEFAULT_SCOPE, SEND_CHANNEL_TEXT, SET_SCOPE_OVERRIDE,
+                 Device, Failure, Skip, pin_keys, preflight, select_ports, serial)
 
 RADIO = [869618, 62500, 8, 8]
 SCOPE = b"hardened"
@@ -25,10 +26,7 @@ NAMES = {"R1": "Bench R1", "R2": "Bench R2",
 SET_NAME = 8
 SET_RADIO = 11
 SET_CHANNEL = 32
-SET_SCOPE_OVERRIDE = 54
 SET_DEFAULT_SCOPE = 63
-GET_DEFAULT_SCOPE = 64
-DEFAULT_SCOPE_INFO = 28
 
 
 def observer_secret(path):
