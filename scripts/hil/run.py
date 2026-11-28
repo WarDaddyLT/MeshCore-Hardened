@@ -1194,14 +1194,21 @@ def run_private_peer_onboarding(devices, report, config):
         raise Skip("Both repeaters need idle peer onboarding slots.")
 
     links = ((provider, joining), (joining, provider))
-    if any(pairs(device.cli(f"rules peer status subnet {peer.key}")).get("peer") != "authenticated"
-           for device, peer in links):
+    def peer_states():
+        return {device.name: pairs(device.cli(f"rules peer status subnet {peer.key}")).get("peer")
+                for device, peer in links}
+
+    report["peer_session_before"] = peer_states()
+    if any(state != "authenticated" for state in report["peer_session_before"].values()):
         for device, peer in links:
             confirm_sync_command(device, f"rules peer disconnect subnet {peer.key}", "bench subnet session reset")
-        confirm_sync_command(joining, f"rules peer connect subnet {provider.key}", "direct subnet authentication")
+        confirm_sync_command(provider, f"rules peer connect subnet {joining.key}", "direct subnet authentication")
     print("Waiting for both repeaters to authenticate the subnet link.", flush=True)
-    for device, peer in links:
-        wait_for_policy(device, f"rules peer status subnet {peer.key}", {"peer": "authenticated"})
+    try:
+        for device, peer in links:
+            wait_for_policy(device, f"rules peer status subnet {peer.key}", {"peer": "authenticated"})
+    finally:
+        report["peer_session_after"] = peer_states()
 
     sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
     hold_private_onboarding(joining, report)
