@@ -5,13 +5,14 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
 
 from run import RAW_RX, ROLES, Skip, decode_advert, decode_public_text, find_unacknowledged_deny, pin_keys, write_report
 from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failure, decode_cli_reply, find_unacknowledged_rule
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
 from run import test_peer_onboarding as run_peer_onboarding
+from run import confirm_sync_command, test_sync_fresh as run_sync_fresh
 from run import decode_quiet_receipt, quiet_criteria, quiet_fixture, quiet_summary, validate_quiet_baseline, run_scenarios, pairs, test_shared_rule_recovery as run_shared_rule_recovery
 
 from setup_bench import observer_secret
@@ -45,6 +46,29 @@ class AdvertPolicyTest(unittest.TestCase):
         self.assertEqual(report["cases"][0]["status"], "SKIP")
         self.assertIn("private channels only", report["cases"][0]["reason"])
         self.assertEqual(report["samples"], [])
+
+
+class FreshSyncFixtureTest(unittest.TestCase):
+    def test_prepared_peer_prevents_changes_to_either_repeater(self):
+        devices = {role: Mock(details={"path_hash_bytes": 2}, name=role) for role in ROLES}
+        for role in ("R1", "R2"):
+            devices[role].name = role
+        devices["R1"].cli.side_effect = ["onboarding=unmanaged transit=available", "key=off", "effective=normal"]
+        devices["R2"].cli.side_effect = ["onboarding=unmanaged transit=available", "key=set", "effective=normal"]
+
+        with self.assertRaisesRegex(Skip, "R2 needs an unmanaged Normal fixture"):
+            run_sync_fresh(devices, {})
+
+        expected = [("rules onboarding",), ("rules sync status",), ("rules subnet mode",)]
+        for role in ("R1", "R2"):
+            self.assertEqual([call.args for call in devices[role].cli.call_args_list], expected)
+
+    def test_rejected_key_does_not_appear_in_failure_report(self):
+        device = SimpleNamespace(name="R1", cli=Mock(return_value="Err"))
+        secret = "a" * 32
+        with self.assertRaises(Failure) as result:
+            confirm_sync_command(device, f"rules sync.key {secret}", "private sync key installation")
+        self.assertNotIn(secret, str(result.exception))
 
 
 class QuietDeliveryTest(unittest.TestCase):

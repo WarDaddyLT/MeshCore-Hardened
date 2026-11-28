@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import re
+from secrets import token_hex
 import struct
 import sys
 import time
@@ -743,6 +744,55 @@ def wait_for_policy(device, command, expected, timeout=240):
     raise Failure(f"{device.name} did not report the expected policy state.")
 
 
+def confirm_sync_command(device, command, description):
+    if not device.cli(command).startswith("OK"):
+        raise Failure(f"{device.name} did not confirm {description}.")
+
+
+def test_sync_fresh(devices, report):
+    origin, peer = devices["R1"], devices["R2"]
+    links = ((origin, peer), (peer, origin))
+    subnet = "bench-policy"
+    if any(devices[role].details.get("path_hash_bytes") != 2 for role in ROLES):
+        raise Skip("Configure 2-byte paths on all four bench devices first.")
+    for device, _ in links:
+        onboarding = pairs(device.cli("rules onboarding"))
+        sync = pairs(device.cli("rules sync status"))
+        mode = pairs(device.cli("rules subnet mode"))
+        if (onboarding.get("onboarding") != "unmanaged" or onboarding.get("transit") != "available"
+                or sync.get("key") != "off" or mode.get("effective") != "normal"):
+            raise Skip(f"{device.name} needs an unmanaged Normal fixture with no existing sync key.")
+
+    report["cleanup"]["sync fixture"] = "provisioning started; inspect both repeaters before retrying"
+    sync_key = token_hex(16)
+    for device, other in links:
+        confirm_sync_command(device, f"rules subnet {subnet}", "bench subnet assignment")
+        confirm_sync_command(device, f"rules sync.key {sync_key}", "private sync key installation")
+        confirm_sync_command(device, f"rules trust {other.key}", "reciprocal repeater trust")
+        confirm_sync_command(device, f"rules publisher grant subnet {origin.key}", "R1 publisher grant")
+        review = pairs(device.cli("rules onboarding review"))
+        token = review.get("review", "")
+        if (review.get("subnet") != subnet or review.get("mode") != "normal"
+                or review.get("repeat") != "on" or not re.fullmatch(r"[0-9a-f]{10}", token)):
+            raise Failure(f"{device.name} did not report the expected Normal onboarding review.")
+        confirm_sync_command(device, f"rules onboarding commit {token}", "Normal onboarding commit")
+        wait_for_policy(device, "rules onboarding", {"onboarding": "active", "transit": "available"}, timeout=5)
+    report["cleanup"]["sync fixture"] = "bench subnet, test key and peer grants intentionally retained"
+
+    confirm_sync_command(origin, f"rules peer connect subnet {peer.key}", "direct peer authentication")
+    for device, other in links:
+        wait_for_policy(device, f"rules peer status subnet {other.key}", {"peer": "authenticated"})
+
+    confirm_sync_command(origin, "rules subnet mode normal", "initial signed Normal publication")
+    initial = pairs(origin.cli("rules subnet mode"))
+    if not re.fullmatch(r"[0-9a-f]{16}", initial.get("rev", "")) or int(initial["rev"], 16) == 0:
+        raise Failure("R1 did not commit the initial signed Normal revision.")
+    wait_for_policy(peer, "rules subnet mode", {"rev": initial["rev"], "effective": "normal"})
+    report["samples"].append({"type": "direct sync fixture", "subnet": subnet, "initial_revision": initial["rev"],
+                              "authenticated": list(REPEATERS)})
+    test_sync(devices, report)
+
+
 def test_sync(devices, report):
     origin, peer = devices["R1"], devices["R2"]
     starting = [pairs(device.cli("rules subnet mode")) for device in (origin, peer)]
@@ -1075,6 +1125,7 @@ SCENARIOS = {
 }
 
 PREPARED_SCENARIOS = {
+    "sync-fresh": (test_sync_fresh, "Direct peer authentication, signed subnet propagation, and Normal restore verified."),
     "onboarding-manual": (test_manual_onboarding, "Manual policy review, commit, and forwarding verified."),
     "onboarding-peer": (test_peer_onboarding, "Peer snapshot staging, policy activation, and forwarding verified."),
 }
