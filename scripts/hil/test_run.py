@@ -113,6 +113,15 @@ class RakRollbackPackageTest(unittest.TestCase):
 
 
 class PrivateModeSuiteTest(unittest.TestCase):
+    def test_held_repeater_requires_receipt_without_forwarding(self):
+        devices = {role: Mock() for role in ROLES}
+        before = {"flood_rx": 0, "flood_tx": 0, "group_text_admitted_ms": 0, "identity": 0, "locked": 0}
+        forwarded = {**before, "flood_rx": 1, "flood_tx": 1, "group_text_admitted_ms": 700}
+        with patch("run.private_group_counters", side_effect=[before, before, forwarded, before]), \
+                patch("run.time.sleep"):
+            with self.assertRaisesRegex(Failure, "R2 did not record"):
+                sample_private_mode(devices, 2, "normal", {"samples": []}, held_repeater="R2")
+
     def test_multiple_receptions_can_record_one_or_more_policy_drops(self):
         devices = {role: Mock() for role in ROLES}
         before = {"flood_rx": 0, "flood_tx": 0, "group_text_admitted_ms": 0, "identity": 0}

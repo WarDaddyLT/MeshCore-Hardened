@@ -656,18 +656,25 @@ def private_group_counters(device):
     return {**device.stats(), "group_text_admitted_ms": int(group["admitted-ms"])}
 
 
-def sample_private_mode(devices, slot, mode, report):
-    before = {role: private_group_counters(devices[role]) for role in REPEATERS}
+def sample_private_mode(devices, slot, mode, report, held_repeater=None, read_counters=None):
+    read_counters = read_counters or private_group_counters
+    before = {role: read_counters(devices[role]) for role in REPEATERS}
     text = f"HIL private {mode} {uuid.uuid4().hex[:8]}".encode("ascii")
     payload = bytes((SEND_CHANNEL_TEXT, 0, slot)) + struct.pack("<I", int(time.time())) + text
     devices["ACTOR"].request(payload, 0)
     time.sleep(8)
-    after = {role: private_group_counters(devices[role]) for role in REPEATERS}
+    after = {role: read_counters(devices[role]) for role in REPEATERS}
+    for role in REPEATERS:
+        if before[role].get("uptime_s", 0) > after[role].get("uptime_s", 0):
+            raise Failure(f"{role} rebooted during the private message sample.")
     deltas = {role: {field: (after[role][field] - value) & 0xffffffff
-                     for field, value in before[role].items()} for role in REPEATERS}
-    report["samples"].append({"type": "private group text", "sender": "ACTOR", "mode": mode, "deltas": deltas})
+                     for field, value in before[role].items() if field != "uptime_s"} for role in REPEATERS}
+    report["samples"].append({"type": "private group text", "sender": "ACTOR", "mode": mode,
+                              "held_repeater": held_repeater, "deltas": deltas})
     for role, counters in deltas.items():
-        if mode == "normal":
+        if role == held_repeater:
+            passed = counters["flood_rx"] >= 1 and counters["flood_tx"] == counters["group_text_admitted_ms"] == 0
+        elif mode == "normal":
             passed = (counters["flood_rx"] >= 1 and counters["flood_tx"] == 1
                       and counters["group_text_admitted_ms"] > 0
                       and counters["identity"] == counters["locked"] == 0)
@@ -999,10 +1006,14 @@ def onboarding_fixture(devices):
 
 
 def activate_onboarding(devices, report, pending):
-    joining = devices["R2"]
+    sample(devices, "ADMIN", "ACTOR", True, report, held_repeater="R2")
+    commit_reviewed_onboarding(devices["R2"], report, pending)
+    sample(devices, "ADMIN", "ACTOR", True, report)
+
+
+def commit_reviewed_onboarding(joining, report, pending):
     subnet = pending["subnet"]
     source = pending["source"]
-    sample(devices, "ADMIN", "ACTOR", True, report, held_repeater="R2")
     before = pairs(joining.cli("rules status"))
     review = pairs(joining.cli("rules onboarding review"))
     token = review.get("review", "")
@@ -1030,7 +1041,80 @@ def activate_onboarding(devices, report, pending):
     report["samples"].append({"type": f"{source} onboarding commit", "repeater": "R2",
                               "revision_before": before["rev"], "revision_after": committed["rev"],
                               "mode": review["mode"], "filters": review["filters"]})
-    sample(devices, "ADMIN", "ACTOR", True, report)
+
+
+def run_private_onboarding(devices, report, config):
+    report["quiet_fixture"] = quiet_fixture(devices, config)
+    active = {role: pairs(devices[role].cli("rules onboarding")) for role in REPEATERS}
+    subnet = active["R2"].get("subnet")
+    if (not subnet or subnet == "none" or active["R1"].get("subnet") != subnet
+            or any(p.get("onboarding") != "active" or p.get("transit") != "available" for p in active.values())
+            or active["R2"].get("source") != "manual"):
+        raise Skip("Both repeaters need active transit in the same test subnet, with manual onboarding on R2.")
+    for role in REPEATERS:
+        if any(devices[role].cli(f"get {interval}").lstrip("> ") != "0"
+               for interval in ("advert.interval", "flood.advert.interval")):
+            raise Skip("Disable periodic adverts on both repeaters before testing onboarding.")
+    report["onboarding_initial"] = active
+    slot = config["bench_channel_slots"]["ACTOR"]
+    devices["ACTOR"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
+
+    def read_counters(device):
+        def collect():
+            uptime = int(json.loads(device.cli("stats-core"))["uptime_secs"])
+            return {**private_group_counters(device), "uptime_s": uptime}
+
+        try:
+            return collect()
+        except serial.SerialException:
+            key = device.key
+            device.usb.close()
+            reopen_repeater(device, config)
+            device.identify()
+            if device.key != key:
+                raise Failure(f"{device.name} did not return with its pinned identity.")
+            report.setdefault("usb_counter_reconnects", []).append(device.name)
+            return collect()
+
+    sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
+
+    joining = devices["R2"]
+    key = joining.key
+    report["cleanup"]["R2 onboarding"] = "if held, review bench policy and commit over USB"
+    if not joining.cli("rules onboarding start").startswith("OK"):
+        raise Failure("R2 did not acknowledge manual onboarding start.")
+    pending = {**active["R2"], "onboarding": "pending", "transit": "held"}
+    if pairs(joining.cli("rules onboarding")) != pending:
+        raise Failure("R2 did not hold transit when manual onboarding started.")
+    before = pairs(joining.cli("rules status"))["rev"]
+    previous_review = pairs(joining.cli("rules onboarding review")).get("review", "")
+    if not re.fullmatch(r"[0-9a-f]{10}", previous_review):
+        raise Failure("R2 did not make a pending policy review available over USB.")
+    uptime = int(json.loads(joining.cli("stats-core"))["uptime_secs"])
+    joining.usb.write(b"reboot\r")
+    joining.usb.flush()
+    joining.usb.close()
+    time.sleep(2)
+    elapsed = reopen_repeater(joining, config)
+    deadline = time.monotonic() + 25
+    while json.loads(joining.cli("stats-core"))["queue_len"] and time.monotonic() < deadline:
+        time.sleep(1)
+    joining.identify()
+    if (elapsed >= uptime or joining.key != key or pairs(joining.cli("rules onboarding")) != pending
+            or joining.details["policy"].get("rev") != before):
+        raise Failure("R2 did not reboot into the same pending policy and forwarding hold.")
+    if (joining.cli(f"rules onboarding commit {previous_review}") != "Err - policy changed; run rules onboarding review"
+            or pairs(joining.cli("rules onboarding")) != pending
+            or pairs(joining.cli("rules status"))["rev"] != before):
+        raise Failure("R2 did not reject the pre-reboot review without changing policy.")
+    report["samples"].append({"type": "pending onboarding reboot", "repeater": "R2", "revision": before,
+                              "uptime_before_s": uptime, "uptime_after_s": elapsed,
+                              "transit": "held", "pre_reboot_review_rejected": True})
+    sample_private_mode(devices, slot, "normal", report, held_repeater="R2", read_counters=read_counters)
+    commit_reviewed_onboarding(joining, report, pending)
+    sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
+    if {role: pairs(devices[role].cli("rules onboarding")) for role in REPEATERS} != active:
+        raise Failure("Bench onboarding did not return to active on both repeaters.")
 
 
 def test_manual_onboarding(devices, report):
@@ -1320,7 +1404,7 @@ def main():
     actions.add_argument("--preflight", action="store_true", help="Check bench prerequisites without transmitting.")
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
     actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot",
-                                            "private-modes", "identity"))
+                                            "private-modes", "private-onboarding", "identity"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1405,6 +1489,13 @@ def main():
                     stage = "USB reboot"
                     run_reboot(devices, report, config)
                     report.update(status="PASS", reason="Both repeater identities and saved settings survived USB reboot.")
+                elif args.suite == "private-onboarding":
+                    if not args.isolated_rf:
+                        raise Skip("Private onboarding trials require the isolated RF fixture.")
+                    stage = "RF"
+                    report["isolated_rf"] = True
+                    run_private_onboarding(devices, report, config)
+                    report.update(status="PASS", reason="R2 held transit across reboot and forwarded after a reviewed commit.")
                 elif args.suite == "private-modes":
                     if not args.isolated_rf:
                         raise Skip("Private mode trials require the isolated RF fixture.")
