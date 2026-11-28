@@ -52,6 +52,21 @@ class AdvertPolicyTest(unittest.TestCase):
         self.assertEqual(report["samples"], [])
 
 
+class SerialDisconnectTest(unittest.TestCase):
+    def test_cli_normalizes_posix_input_flush_failure(self):
+        try:
+            import termios
+        except ImportError:
+            self.skipTest("POSIX serial transport only")
+        from serial import SerialException
+
+        device = SimpleNamespace(name="R1", usb=Mock())
+        device.usb.reset_input_buffer.side_effect = termios.error(6, "Device not configured")
+        with self.assertRaisesRegex(SerialException, "R1 USB input became unavailable"):
+            Device.cli(device, "rules status")
+        device.usb.write.assert_not_called()
+
+
 class ThinkNodeRollbackLayoutTest(unittest.TestCase):
     def test_slot_requires_a_matching_build_table_and_pinned_app0_layout(self):
         entry = bytes.fromhex("aa5000100000010000001400") + b"app0" + bytes(16)

@@ -25,6 +25,13 @@ try:
 except ImportError:
     sys.exit("Install pyserial in CLion's Python interpreter: python -m pip install pyserial")
 
+try:
+    import termios
+except ImportError:
+    INPUT_FLUSH_ERRORS = (OSError,)
+else:
+    INPUT_FLUSH_ERRORS = (OSError, termios.error)
+
 ROLES = ("R1", "R2", "ADMIN", "ACTOR")
 REPEATERS = ROLES[:2]
 KEY = re.compile(r"[0-9a-fA-F]{64}")
@@ -201,7 +208,10 @@ class Device:
         self.buffer = bytearray()
 
     def cli(self, command):
-        self.usb.reset_input_buffer()
+        try:
+            self.usb.reset_input_buffer()
+        except INPUT_FLUSH_ERRORS as error:
+            raise serial.SerialException(f"{self.name} USB input became unavailable.") from error
         self.usb.write((command + "\r").encode("ascii"))
         end = time.monotonic() + 3
         while time.monotonic() < end:
