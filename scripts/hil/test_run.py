@@ -13,6 +13,7 @@ from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failu
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
 from run import test_peer_onboarding as run_peer_onboarding
 from run import confirm_sync_command, test_sync_fresh as run_sync_fresh
+from run import run_reboot
 from run import decode_quiet_receipt, quiet_criteria, quiet_fixture, quiet_summary, validate_quiet_baseline, run_scenarios, pairs, test_shared_rule_recovery as run_shared_rule_recovery
 
 from setup_bench import observer_secret
@@ -46,6 +47,29 @@ class AdvertPolicyTest(unittest.TestCase):
         self.assertEqual(report["cases"][0]["status"], "SKIP")
         self.assertIn("private channels only", report["cases"][0]["reason"])
         self.assertEqual(report["samples"], [])
+
+
+class RebootSuiteTest(unittest.TestCase):
+    def setUp(self):
+        self.devices = {role: Mock(details={"path_hash_bytes": 2}, key=role) for role in ROLES}
+        self.state = {"get advert.interval": "0", "get flood.advert.interval": "0"}
+
+    def test_enabled_periodic_advert_skips_before_rebooting_either_device(self):
+        with patch("run.saved_repeater_state",
+                   side_effect=[self.state, {**self.state, "get flood.advert.interval": "47"}]):
+            with self.assertRaisesRegex(Skip, "Disable periodic adverts"):
+                run_reboot(self.devices, {}, {})
+        for role in ("R1", "R2"):
+            self.devices[role].usb.write.assert_not_called()
+
+    def test_unchanged_uptime_fails_even_with_matching_settings(self):
+        self.devices["R1"].cli.return_value = '{"uptime_secs": 105}'
+        with patch("run.saved_repeater_state", return_value=self.state), patch("run.time.sleep"), \
+                patch("run.reopen_repeater", return_value=107):
+            with self.assertRaisesRegex(Failure, "uptime did not reset"):
+                run_reboot(self.devices, {}, {})
+        self.devices["R1"].usb.write.assert_called_once_with(b"reboot\r")
+        self.devices["R2"].usb.write.assert_not_called()
 
 
 class FreshSyncFixtureTest(unittest.TestCase):
