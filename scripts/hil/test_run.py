@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 
+from rak_rollback import verified_package
 from run import RAW_RX, ROLES, Skip, decode_advert, decode_public_text, find_unacknowledged_deny, pin_keys, write_report
 from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failure, decode_cli_reply, find_unacknowledged_rule
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
@@ -47,6 +49,23 @@ class AdvertPolicyTest(unittest.TestCase):
         self.assertEqual(report["cases"][0]["status"], "SKIP")
         self.assertIn("private channels only", report["cases"][0]["reason"])
         self.assertEqual(report["samples"], [])
+
+
+class RakRollbackPackageTest(unittest.TestCase):
+    def test_only_an_application_package_with_the_expected_hash_is_accepted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder) / "firmware.zip"
+            manifest = {"application": {}, "dfu_version": 0.5}
+            with ZipFile(image, "w") as archive:
+                archive.writestr("manifest.json", json.dumps({"manifest": manifest}))
+            digest = sha256(image.read_bytes()).hexdigest()
+            self.assertEqual(verified_package(image, digest), digest)
+            with self.assertRaisesRegex(Failure, "expected SHA-256"):
+                verified_package(image, "0" * 64)
+            with ZipFile(image, "w") as archive:
+                archive.writestr("manifest.json", json.dumps({"manifest": {**manifest, "bootloader": {}}}))
+            with self.assertRaisesRegex(Failure, "application-only"):
+                verified_package(image, sha256(image.read_bytes()).hexdigest())
 
 
 class PrivateModeSuiteTest(unittest.TestCase):
