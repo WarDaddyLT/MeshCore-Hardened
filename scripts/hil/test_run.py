@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
-from rak_rollback import verified_package, wait_for_application
+from rak_rollback import identify_repeater_after_boot, verified_package, wait_for_application
 from thinknode_rollback import app_slot
 from run import RAW_RX, ROLES, Skip, decode_advert, decode_public_text, find_unacknowledged_deny, pin_keys, write_report
 from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failure, decode_cli_reply, find_unacknowledged_rule
@@ -66,6 +66,14 @@ class ThinkNodeRollbackLayoutTest(unittest.TestCase):
 
 
 class RakRollbackPackageTest(unittest.TestCase):
+    def test_application_identity_retries_stale_startup_reply(self):
+        device = Mock()
+        device.cli.return_value = "> repeater"
+        device.identify.side_effect = [ValueError("startup response"), None]
+        with patch("rak_rollback.time.sleep"):
+            identify_repeater_after_boot(device, baseline=True)
+        self.assertEqual(device.identify.call_count, 2)
+
     def test_application_wait_retries_boot_timeouts(self):
         device = Mock()
         device.cli.side_effect = [Failure("booting"), "> repeater"]

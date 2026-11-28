@@ -77,11 +77,23 @@ def wait_for_application(device):
     raise Failure(f"{device.name} repeater CLI did not become ready after flashing.")
 
 
+def identify_repeater_after_boot(device, baseline=False):
+    wait_for_application(device)
+    for _ in range(3):
+        # Drain any buffered startup replies before querying multiple fields.
+        time.sleep(1)
+        try:
+            device.identify(baseline=baseline)
+            return
+        except (ValueError, Failure):
+            continue
+    raise Failure(f"{device.name} did not return a complete application identity after flashing.")
+
+
 def baseline_snapshot(port, expected_key, role="R1"):
     device = Device(role, port)
     try:
-        wait_for_application(device)
-        device.identify(baseline=True)
+        identify_repeater_after_boot(device, baseline=True)
         if device.key != expected_key:
             raise Failure(f"{role} primary identity changed after rollback.")
         state = {field: device.details[field] for field in ("version", "path_hash_bytes", "radio", "filters")}
@@ -101,10 +113,11 @@ def capture_hardened(config, report, include_devices, target="R1"):
             stack.callback(device.usb.close)
             devices[role] = device
         time.sleep(1)
-        if not include_devices:
-            wait_for_application(devices[target])
-        for device in devices.values():
-            device.identify()
+        for role, device in devices.items():
+            if role == target and not include_devices:
+                identify_repeater_after_boot(device)
+            else:
+                device.identify()
         if not include_devices:
             # The repeater queues a delayed zero-hop startup advert at boot.
             deadline = time.monotonic() + 25
