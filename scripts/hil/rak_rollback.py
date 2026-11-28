@@ -65,12 +65,12 @@ def flash_rak(binding, image, nrfutil, expected, recover=False):
     return wait_for_port(binding, {APPLICATION_PID}, 18).device
 
 
-def baseline_snapshot(port, expected_key):
-    device = Device("R1", port)
+def baseline_snapshot(port, expected_key, role="R1"):
+    device = Device(role, port)
     try:
         device.identify(baseline=True)
         if device.key != expected_key:
-            raise Failure("The RAK primary identity changed after rollback.")
+            raise Failure(f"{role} primary identity changed after rollback.")
         state = {field: device.details[field] for field in ("version", "path_hash_bytes", "radio", "filters")}
         for command in ("get advert.interval", "get flood.advert.interval", "get loop.detect",
                         "get repeat", "region default", "region list allowed"):
@@ -80,7 +80,7 @@ def baseline_snapshot(port, expected_key):
         device.usb.close()
 
 
-def capture_hardened(config, report, include_devices):
+def capture_hardened(config, report, include_devices, target="R1"):
     with ExitStack() as stack:
         devices = {}
         for role, port in select_ports(config).items():
@@ -93,7 +93,7 @@ def capture_hardened(config, report, include_devices):
         if not include_devices:
             # The repeater queues a delayed zero-hop startup advert at boot.
             deadline = time.monotonic() + 25
-            while (json.loads(devices["R1"].cli("stats-core"))["queue_len"]
+            while (json.loads(devices[target].cli("stats-core"))["queue_len"]
                    and time.monotonic() < deadline):
                 time.sleep(1)
         preflight(devices, config)
@@ -105,7 +105,7 @@ def capture_hardened(config, report, include_devices):
                     raise Skip("Both repeaters must have periodic adverts disabled.")
         if include_devices:
             report["devices"] = {role: device.details for role, device in devices.items()}
-        return devices["R1"].key, saved_repeater_state(devices["R1"])
+        return devices[target].key, saved_repeater_state(devices[target])
 
 
 def round_trip(args, report):

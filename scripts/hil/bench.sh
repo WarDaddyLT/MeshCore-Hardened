@@ -11,7 +11,7 @@ if [ "$#" -gt 0 ]; then shift; fi
 case "$action" in
     help|-h|--help)
         cat <<'HELP'
-Usage: scripts/hil/bench.sh <build|build-admin|prepare|setup|list|preflight|run|flash-rak-rollback> [options]
+Usage: scripts/hil/bench.sh <build|build-admin|prepare|setup|list|preflight|run|flash-rak-rollback|flash-thinknode-rollback> [options]
   build      Compile the RAK 1W and ThinkNode M5 repeater images.
   build-admin Compile the USB-capable Wio Tracker e-ink admin bench image.
   prepare    Install test dependencies, pin the four USB keys, and check preflight.
@@ -20,6 +20,7 @@ Usage: scripts/hil/bench.sh <build|build-admin|prepare|setup|list|preflight|run|
   preflight  Check the pinned USB identities and settings without transmitting.
   run        Run the actor scenario by default. Accepts --suite or --all.
   flash-rak-rollback  Validate application-only RAK rollback and restore using pinned images.
+  flash-thinknode-rollback  Validate application-only ThinkNode rollback and restore.
 HELP
         exit 0
         ;;
@@ -43,7 +44,7 @@ HELP
         printf '%s\n' ".pio/build/WioTrackerL1Eink_hil_admin_usb/firmware.zip"
         exit 0
         ;;
-    prepare|setup|list|preflight|run|flash-rak-rollback) ;;
+    prepare|setup|list|preflight|run|flash-rak-rollback|flash-thinknode-rollback) ;;
     *) printf '%s\n' "Unknown bench action: $action" >&2; exit 2 ;;
 esac
 
@@ -69,6 +70,7 @@ case "$action" in
     list) exec "$bench_python" "$bench_dir/run.py" --list "$@" ;;
     preflight) exec "$bench_python" "$bench_dir/run.py" --preflight "$@" ;;
     flash-rak-rollback) exec "$bench_python" "$bench_dir/rak_rollback.py" "$@" ;;
+    flash-thinknode-rollback) exec "$bench_python" "$bench_dir/thinknode_rollback.py" "$@" ;;
     run)
         for option in "$@"; do
             case "$option" in --suite|--suite=*|--all)

@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 from rak_rollback import verified_package
+from thinknode_rollback import app_slot
 from run import RAW_RX, ROLES, Skip, decode_advert, decode_public_text, find_unacknowledged_deny, pin_keys, write_report
 from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failure, decode_cli_reply, find_unacknowledged_rule
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
@@ -49,6 +50,19 @@ class AdvertPolicyTest(unittest.TestCase):
         self.assertEqual(report["cases"][0]["status"], "SKIP")
         self.assertIn("private channels only", report["cases"][0]["reason"])
         self.assertEqual(report["samples"], [])
+
+
+class ThinkNodeRollbackLayoutTest(unittest.TestCase):
+    def test_slot_requires_a_matching_build_table_and_pinned_app0_layout(self):
+        entry = bytes.fromhex("aa5000100000010000001400") + b"app0" + bytes(16)
+        expected = entry.ljust(0xc00, b"\xff")
+        installed = expected.ljust(0x1000, b"\xff")
+        self.assertEqual(app_slot(installed, expected), (0x10000, 0x140000))
+        with self.assertRaisesRegex(Failure, "differs"):
+            app_slot(installed, b"X" + expected[1:])
+        other = expected.replace(b"app0", b"app1", 1)
+        with self.assertRaisesRegex(Failure, "app0"):
+            app_slot(other.ljust(0x1000, b"\xff"), other)
 
 
 class RakRollbackPackageTest(unittest.TestCase):
