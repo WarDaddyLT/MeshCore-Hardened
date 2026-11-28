@@ -734,6 +734,70 @@ def test_filtering(devices, report):
     sample_public_text(devices, True, report)
 
 
+def saved_repeater_state(device):
+    device.identify()
+    state = {field: device.details[field] for field in ("version", "path_hash_bytes", "radio", "filters")}
+    state["policy"] = pairs(device.cli("rules status"))
+    state["subnet_mode"] = pairs(device.cli("rules subnet mode"))
+    state["onboarding"] = pairs(device.cli("rules onboarding"))
+    sync = pairs(device.cli("rules sync status"))
+    state["sync"] = {field: sync.get(field, "") for field in ("domain", "region", "key")}
+    for command in ("get advert.interval", "get flood.advert.interval", "get loop.detect",
+                    "get repeat", "region default", "region list allowed"):
+        state[command] = device.cli(command).lstrip("> ")
+    return state
+
+
+def reopen_repeater(device, config):
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        try:
+            device.usb.port = select_ports(config)[device.name]
+            device.usb.open()
+            elapsed = int(json.loads(device.cli("stats-core"))["uptime_secs"])
+        except (Skip, Failure, KeyError, ValueError, OSError, serial.SerialException):
+            device.usb.close()
+            time.sleep(1)
+        else:
+            return elapsed
+    raise Failure(f"{device.name} did not return on its configured USB selector after reboot.")
+
+
+def run_reboot(devices, report, config):
+    if any(devices[role].details.get("path_hash_bytes") != 2 for role in ROLES):
+        raise Skip("Configure 2-byte paths on all four bench devices first.")
+    before = {role: saved_repeater_state(devices[role]) for role in REPEATERS}
+    if any(state[interval] != "0" for state in before.values()
+           for interval in ("get advert.interval", "get flood.advert.interval")):
+        raise Skip("Disable periodic adverts on both repeaters before rebooting.")
+    report["reboot"] = {}
+    for role in REPEATERS:
+        device = devices[role]
+        key = device.key
+        uptime = int(json.loads(device.cli("stats-core"))["uptime_secs"])
+        if uptime < 12:
+            time.sleep(12 - uptime)
+            uptime = int(json.loads(device.cli("stats-core"))["uptime_secs"])
+        result = report["reboot"][role] = {"before": before[role], "uptime_before_s": uptime}
+        device.usb.write(b"reboot\r")
+        device.usb.flush()
+        device.usb.close()
+        time.sleep(2)
+        elapsed = reopen_repeater(device, config)
+        try:
+            after = saved_repeater_state(device)
+        except Skip as err:
+            raise Failure(f"{role} settings could not be read after reboot: {err}") from None
+        result.update(after=after, uptime_after_s=elapsed, identity_unchanged=device.key == key)
+        if elapsed >= uptime:
+            raise Failure(f"{role} uptime did not reset after the reboot command.")
+        if device.key != key:
+            raise Failure(f"{role} identity changed after reboot.")
+        changed = [field for field in before[role] if before[role][field] != after[field]]
+        if changed:
+            raise Failure(f"{role} settings changed after reboot: {', '.join(changed)}.")
+
+
 def wait_for_policy(device, command, expected, timeout=240):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -1110,6 +1174,9 @@ def write_report(path, report):
         measured = report["quiet"]
         rows.extend(["", f"Routed deliveries: {measured['delivered']}/{measured['attempted']}",
                      f"Delivered-message p95 latency (seconds): {measured['p95_s']}"])
+    for role, result in report.get("reboot", {}).items():
+        if "uptime_after_s" in result:
+            rows.append(f"- {role} reboot uptime: {result['uptime_before_s']} s → {result['uptime_after_s']} s")
     rows.extend(f"- Cleanup {role}: {message}" for role, message in report["cleanup"].items())
     rows.extend(f"- {case['name']}: {case['status']} — {case['reason']}" for case in report.get("cases", []))
     path.with_suffix(".md").write_text("\n".join(rows) + "\n")
@@ -1169,7 +1236,7 @@ def main():
     actions.add_argument("--pin", action="store_true", help="Pin verified USB identities in the private config.")
     actions.add_argument("--preflight", action="store_true", help="Check bench prerequisites without transmitting.")
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
-    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "identity"))
+    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot", "identity"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1250,6 +1317,10 @@ def main():
                         report["quiet_fixture"] = quiet_fixture(devices, config)
                     profile = "SaveMeshcore baseline" if args.baseline else "Hardened"
                     report.update(status="PASS", reason=f"Four-device {profile} preflight passed. RF not run.")
+                elif args.suite == "reboot":
+                    stage = "USB reboot"
+                    run_reboot(devices, report, config)
+                    report.update(status="PASS", reason="Both repeater identities and saved settings survived USB reboot.")
                 elif args.suite in ("quiet", "quiet-probe"):
                     if not args.isolated_rf:
                         raise Skip("Quiet measurement requires the isolated four-device RF topology.")
@@ -1303,7 +1374,7 @@ def main():
     except Skip as err:
         report.update(status="SKIP", reason=str(err))
     except (Failure, KeyError, TypeError, ValueError, OSError, serial.SerialException) as err:
-        report.update(status="FAIL" if stage == "RF" else "SKIP", reason=f"{stage}: {err}")
+        report.update(status="SKIP" if stage == "preflight" else "FAIL", reason=f"{stage}: {err}")
     except KeyboardInterrupt:
         report.update(status="FAIL", reason="Interrupted; check cleanup and stored rule IDs.")
     if args.all and not report["cases"]:
