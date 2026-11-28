@@ -1851,7 +1851,8 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       return;
     }
     const char* recovery_arg;
-    if (matchesValue(args, "recovery") || matchesValue(args, "resume") || matchCommand(args, "recover", &recovery_arg)) {
+    if (matchesValue(args, "storage") || matchesValue(args, "recovery") || matchesValue(args, "resume")
+        || matchCommand(args, "recover", &recovery_arg)) {
       if (client) strcpy(reply, "Err - use USB for policy recovery");
       else {
         _rules.handleRecoveryCommand(args, reply);

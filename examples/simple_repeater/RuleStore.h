@@ -194,6 +194,8 @@ private:
   bool _ready = false;
   bool _forwarding_hold = false;
   uint8_t _invalid_slots = 0;
+  const char* _commit_stage = "none";
+  size_t _commit_bytes = 0;
   uint64_t _freezeAnchor = 0;
   uint64_t _nextFreezeWrite = 0;
 
