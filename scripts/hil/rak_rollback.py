@@ -65,9 +65,22 @@ def flash_rak(binding, image, nrfutil, expected, recover=False):
     return wait_for_port(binding, {APPLICATION_PID}, 18).device
 
 
+def wait_for_application(device):
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        try:
+            if device.cli("get role").lstrip("> ") == "repeater":
+                return
+        except Failure:
+            pass
+        time.sleep(.5)
+    raise Failure(f"{device.name} repeater CLI did not become ready after flashing.")
+
+
 def baseline_snapshot(port, expected_key, role="R1"):
     device = Device(role, port)
     try:
+        wait_for_application(device)
         device.identify(baseline=True)
         if device.key != expected_key:
             raise Failure(f"{role} primary identity changed after rollback.")
@@ -88,6 +101,8 @@ def capture_hardened(config, report, include_devices, target="R1"):
             stack.callback(device.usb.close)
             devices[role] = device
         time.sleep(1)
+        if not include_devices:
+            wait_for_application(devices[target])
         for device in devices.values():
             device.identify()
         if not include_devices:
