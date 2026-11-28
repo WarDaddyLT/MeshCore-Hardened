@@ -38,6 +38,7 @@ NEXT_MESSAGE = 10
 GET_CONTACT = 30
 GET_CHANNEL = 31
 SET_SCOPE_OVERRIDE = 54
+SET_PATH_HASH_MODE = 61
 GET_DEFAULT_SCOPE = 64
 CONTACT_INFO = 3
 TEXT_SENT = 6
@@ -125,7 +126,7 @@ def decode_quiet_receipt(frame, slot, text, timestamp):
     if len(frame) <= offset + 7 or frame[offset] != slot or frame[offset + 2] != 0:
         return None
     path = frame[offset + 1]
-    if path == 0xff or struct.unpack_from("<I", frame, offset + 3)[0] != timestamp:
+    if path >> 6 != 1 or struct.unpack_from("<I", frame, offset + 3)[0] != timestamp:
         return None
     if not frame[offset + 7:].endswith(b": " + text):
         return None
@@ -266,6 +267,7 @@ class Device:
             radio = self.cli("get radio").lstrip("> ").split(",")
             self.details = {
                 "board": self.cli("board"), "version": self.cli("ver"),
+                "path_hash_bytes": int(self.cli("get path.hash.mode").lstrip("> ")) + 1,
                 "radio": [round(float(radio[0]) * 1000), round(float(radio[1]) * 1000),
                           int(radio[2]), int(radio[3])],
             }
@@ -294,6 +296,7 @@ class Device:
                 "version": info[60:80].split(b"\0", 1)[0].decode("ascii", "replace"),
                 "radio": list(struct.unpack_from("<IIBB", state, 48)),
                 "channel_slots": info[3],
+                "path_hash_bytes": info[81] + 1 if len(info) > 81 else None,
             }
             if len(info) > 80 and info[80]:
                 raise Skip(f"{self.name} has companion repeating enabled.")
@@ -588,14 +591,16 @@ def validate_quiet_baseline(baseline, current):
         raise Skip("The baseline must use the same private channel and flood scope.")
     for role in ROLES:
         old, new = baseline["devices"][role], current["devices"][role]
-        keys = ("board", "radio", "key_fingerprint", "filters") if role in REPEATERS else (
-            "board", "radio", "key_fingerprint", "version")
+        keys = ("board", "radio", "key_fingerprint", "path_hash_bytes")
+        keys += ("filters",) if role in REPEATERS else ("version",)
         if any(old.get(key) != new.get(key) for key in keys):
             raise Skip(f"{role} identity, radio settings, or comparison profile differs from the baseline.")
     return quiet_summary(baseline["samples"])
 
 
 def quiet_fixture(devices, config):
+    if any(device.details.get("path_hash_bytes") != 2 for device in devices.values()):
+        raise Skip("The quiet fixture requires 2-byte path hashes on all four devices.")
     scope = config.get("bench_scope", "")
     if not re.fullmatch(r"[a-z0-9_-]{1,15}", scope):
         raise Skip("Set up the private channel and flood scope with bench.sh setup.")
@@ -628,13 +633,29 @@ def quiet_fixture(devices, config):
     return {"scope": scope, "private_channel_fingerprint": channel_id}
 
 
-def run_quiet(devices, report, baseline_report, config):
+def prepare_quiet(devices, report, config):
     if not devices["ACTOR"].test_only_inbox:
-        raise Skip("Quiet comparison requires a dedicated ACTOR inbox and test_only_inboxes=true.")
+        raise Skip("Quiet comparison requires the ACTOR inbox to be reserved for the bench.")
     report["quiet_fixture"] = quiet_fixture(devices, config)
+    return config["bench_channel_slots"]
+
+
+def run_quiet_probe(devices, report, config):
+    slots = prepare_quiet(devices, report, config)
+    devices["ADMIN"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
+    sample = quiet_trial(devices, 1, slots["ADMIN"], slots["ACTOR"])
+    report["samples"].append(sample)
+    if sample["hops"] is None:
+        raise Failure("Client B did not receive the private topology probe.")
+    if not sample["delivered"]:
+        raise Skip(f"Client B received the private probe with {sample['hops']} hops. "
+                   "The comparison requires exactly two hops and both repeater transmissions.")
+
+
+def run_quiet(devices, report, baseline_report, config):
+    slots = prepare_quiet(devices, report, config)
     reference = validate_quiet_baseline(baseline_report, report) if baseline_report is not None else None
     devices["ADMIN"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
-    slots = config["bench_channel_slots"]
 
     for index in range(QUIET_TRIALS):
         sent_at = time.monotonic()
@@ -1097,7 +1118,7 @@ def main():
     actions.add_argument("--pin", action="store_true", help="Pin verified USB identities in the private config.")
     actions.add_argument("--preflight", action="store_true", help="Check bench prerequisites without transmitting.")
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
-    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "identity"))
+    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "identity"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1111,8 +1132,8 @@ def main():
     args = parser.parse_args()
     if args.check_quiet_config and not args.preflight:
         parser.error("--check-quiet-config requires --preflight")
-    if args.baseline and not (args.preflight or args.suite == "quiet"):
-        parser.error("--baseline requires --preflight or --suite quiet")
+    if args.baseline and not (args.preflight or args.suite in ("quiet", "quiet-probe")):
+        parser.error("--baseline requires --preflight, --suite quiet, or --suite quiet-probe")
     if args.suite == "quiet" and args.baseline == bool(args.baseline_report):
         parser.error("Quiet measurement requires either --baseline or --baseline-report")
     if args.baseline_report and args.suite != "quiet":
@@ -1142,7 +1163,8 @@ def main():
             devices = {}
             for role, port in select_ports(config).items():
                 device = Device(role, port)
-                device.test_only_inbox = config.get("test_only_inboxes") is True
+                device.test_only_inbox = (config.get("test_only_inboxes") is True
+                                          or config["roles"][role].get("test_only_inbox") is True)
                 stack.callback(device.usb.close)
                 devices[role] = device
             time.sleep(1)
@@ -1177,7 +1199,7 @@ def main():
                         report["quiet_fixture"] = quiet_fixture(devices, config)
                     profile = "SaveMeshcore baseline" if args.baseline else "Hardened"
                     report.update(status="PASS", reason=f"Four-device {profile} preflight passed. RF not run.")
-                elif args.suite == "quiet":
+                elif args.suite in ("quiet", "quiet-probe"):
                     if not args.isolated_rf:
                         raise Skip("Quiet measurement requires the isolated four-device RF topology.")
                     baseline = json.loads(args.baseline_report.read_text()) if args.baseline_report else None
@@ -1185,8 +1207,12 @@ def main():
                         raise Skip("The SaveMeshcore quiet report must be a JSON object.")
                     stage = "RF"
                     report["isolated_rf"] = True
-                    run_quiet(devices, report, baseline, config)
-                    report.update(status="PASS", reason="Quiet stock-client delivery measurement recorded.")
+                    if args.suite == "quiet-probe":
+                        run_quiet_probe(devices, report, config)
+                        report.update(status="PASS", reason="Private probe reached Client B through both repeaters.")
+                    else:
+                        run_quiet(devices, report, baseline, config)
+                        report.update(status="PASS", reason="Quiet stock-client delivery measurement recorded.")
                 else:
                     selected = tuple(SCENARIOS) if args.all else (args.suite or "actor",)
                     if any(name not in SCENARIOS and name not in PREPARED_SCENARIOS for name in selected):

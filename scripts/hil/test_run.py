@@ -67,11 +67,11 @@ class QuietDeliveryTest(unittest.TestCase):
         def companion(slot, key):
             records = {bytes((31, slot)): bytes((18, slot)) + b"Bench Private".ljust(32, b"\0") + key,
                        bytes((64,)): scope_record}
-            return SimpleNamespace(details={"channel_slots": 40}, request=lambda command, _: records[command])
+            return SimpleNamespace(details={"channel_slots": 40, "path_hash_bytes": 2}, request=lambda command, _: records[command])
 
         readback = {"region list allowed": scope, "region get *": "*", "get repeat": "> on"}
         repeater = SimpleNamespace(cli=readback.__getitem__,
-                                   details={"configured_firmware_sha256": "a" * 64,
+                                   details={"path_hash_bytes": 2, "configured_firmware_sha256": "a" * 64,
                                             "configured_firmware_git_sha": "b" * 40})
         config = {"bench_scope": scope, "bench_channel_slots": {"ADMIN": 1, "ACTOR": 2}}
         devices = {"R1": repeater, "R2": repeater, "ADMIN": companion(1, private), "ACTOR": companion(2, private)}
@@ -100,7 +100,7 @@ class QuietDeliveryTest(unittest.TestCase):
 class RepeaterPreflightTest(unittest.TestCase):
     def repeater(self, policy):
         response = {"get role": "> repeater", "get public.key": "> " + "ab" * 32,
-                    "get radio": "> 869.525, 250, 10, 5", "board": "RAK3401",
+                    "get radio": "> 869.525, 250, 10, 5", "get path.hash.mode": "> 1", "board": "RAK3401",
                     "ver": "test", "rules status": policy, "filter": "> 1byte off, data on, public off"}
         return SimpleNamespace(name="R1", cli=response.__getitem__)
 

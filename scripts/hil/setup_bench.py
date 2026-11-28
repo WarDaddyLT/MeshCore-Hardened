@@ -13,7 +13,7 @@ import struct
 import time
 
 from run import (APP_START, CHANNEL_INFO, CONFIG, GET_CHANNEL, REPEATERS, ROLES, SELF_INFO,
-                 DEFAULT_SCOPE_INFO, GET_DEFAULT_SCOPE, SEND_CHANNEL_TEXT, SET_SCOPE_OVERRIDE,
+                 DEFAULT_SCOPE_INFO, GET_DEFAULT_SCOPE, SEND_CHANNEL_TEXT, SET_PATH_HASH_MODE, SET_SCOPE_OVERRIDE,
                  Device, Failure, Skip, pin_keys, preflight, select_ports, serial)
 
 RADIO = [869618, 62500, 8, 8]
@@ -100,6 +100,7 @@ def self_info(device):
 def configure_companion(device, name, key):
     if device.details["radio"] != RADIO:
         device.request(bytes((SET_RADIO,)) + struct.pack("<IIBBB", *RADIO, 0), 0)
+    device.request(bytes((SET_PATH_HASH_MODE, 0, 1)), 0)
     device.request(bytes((SET_NAME,)) + name.encode(), 0)
     if not self_info(device).endswith(name.encode()):
         raise Failure(f"{device.name} did not verify its test name.")
@@ -130,6 +131,7 @@ def configure_repeater(device, name):
             require_cli(device, f"region denyf {region.strip()}", "OK")
     require_cli(device, "region denyf *", "OK")
     require_cli(device, "region save", "OK")
+    require_cli(device, "set path.hash.mode 1")
     require_cli(device, "set advert.interval 0")
     require_cli(device, "set flood.advert.interval 0")
     require_cli(device, "set dutycycle 10")
@@ -213,6 +215,8 @@ def setup(config_path, observer, actor_serial, actor_name, images, check, anonym
     with ExitStack() as stack:
         devices = open_devices(stack, config)
         for role, device in devices.items():
+            if device.details["path_hash_bytes"] != 2:
+                raise Failure(f"{role} did not verify 2-byte path hash mode.")
             if device.key != keys[role] or device.details["radio"] != RADIO:
                 raise Failure(f"{role} did not verify its original identity and EU/UK Narrow radio settings.")
             if role in REPEATERS:

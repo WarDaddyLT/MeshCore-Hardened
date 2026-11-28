@@ -51,7 +51,7 @@ From CLion's Terminal, select the four connected ports in the local config and r
 ./scripts/hil/bench.sh setup --observer /path/outside/the/repository/hardened-bench.txt
 ```
 
-The command checks and pins the four USB identities, sets EU/UK (Narrow) and the `hardened` flood scope, enables repeater forwarding for that scope, disables periodic repeater adverts, and shares or reuses a private **Bench Private** channel on the companions. Set optional `display_name` in each role to choose its bench name. The observer file contains the private channel key and is restricted to its owner. Firmware installation is separate from setup.
+The command checks and pins the four USB identities, sets EU/UK (Narrow), 2-byte path hashes and the `hardened` flood scope, enables repeater forwarding for that scope, disables periodic repeater adverts, and shares or reuses a private **Bench Private** channel on the companions. Set optional `display_name` in each role to choose its bench name. The observer file contains the private channel key and is restricted to its owner. Firmware installation is separate from setup.
 
 Use `--anonymize` to renew the neutral display names on the four devices. Add `--private-only` to clear all other channels from the two bench companions. This choice is saved in the fixture. Suites that require Public traffic report SKIP with a private-only fixture.
 
@@ -72,7 +72,7 @@ Run the second command after restoring the Hardened bench images. Inspect both r
 
 ### Quiet delivery comparison
 
-In the isolated setup, arrange the radios so the receiving companion hears the sender through R1 and R2 in sequence. The comparison uses the shared private channel from `bench.sh setup`, with the saved slot on each companion. Use the same scoped fixture, channel, inherited filters and radio settings for both firmware profiles. Check the private channel and scope over USB with `./scripts/hil/bench.sh preflight --check-quiet-config`. Add `--baseline` when SaveMeshcore is installed. Confirm the duty cycle for the configured radio settings and reserve the ACTOR inbox for the test before setting `test_only_inboxes` to true.
+In the isolated setup, arrange the radios so the receiving companion hears the sender through R1 and R2 in sequence. The comparison uses the shared private channel from `bench.sh setup`, with the saved slot on each companion. Use the same scoped fixture, channel, inherited filters and radio settings for both firmware profiles. Check the private channel and scope over USB with `./scripts/hil/bench.sh preflight --check-quiet-config`. Add `--baseline` when SaveMeshcore is installed. Confirm the duty cycle for the configured radio settings and reserve the ACTOR inbox before setting `test_only_inbox` to true under its role. Use `--suite quiet-probe --isolated-rf` to send one ordinary private message and check the path before a timed run.
 
 ```sh
 ./scripts/hil/bench.sh run --suite quiet --baseline --isolated-rf --report out/hil/quiet-baseline
