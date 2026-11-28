@@ -1202,7 +1202,10 @@ def run_private_peer_onboarding(devices, report, config):
     if any(state != "authenticated" for state in report["peer_session_before"].values()):
         for device, peer in links:
             confirm_sync_command(device, f"rules peer disconnect subnet {peer.key}", "bench subnet session reset")
-        confirm_sync_command(provider, f"rules peer connect subnet {joining.key}", "direct subnet authentication")
+        reply = provider.cli(f"rules peer connect subnet {joining.key}")
+        report["peer_connect_reply"] = reply
+        if not reply.startswith("OK"):
+            raise Failure("R1 rejected direct subnet authentication before the snapshot request.")
     print("Waiting for both repeaters to authenticate the subnet link.", flush=True)
     try:
         for device, peer in links:
