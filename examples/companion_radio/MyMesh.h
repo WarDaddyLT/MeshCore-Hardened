@@ -124,6 +124,10 @@ public:
 #ifdef MESHCORE_PUBLIC_PILOT
 private:
   uint32_t _pilotCounter = 0;
+  mesh::Identity _pilotStatusPeer;
+  uint32_t _pilotStatusArmedAt = 0;
+  bool _pilotStatusArmed = false;
+  char _pilotStatusReply[150]{};
 public:
 #endif
   bool advert();

@@ -63,6 +63,7 @@ PUBLIC_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
 DEVICE_INFO = 13
 SELF_INFO = 5
 RAW_RX = 0x88
+PILOT_STATUS_CAPTURE = 0xf4
 QUIET_TRIALS = 20
 QUIET_INTERVAL_SECONDS = 60
 
@@ -270,6 +271,22 @@ class Device:
             return reply
         raise Failure(f"{self.name} did not receive a CLI reply from {repeater.name}.")
 
+    def captured_repeater_status(self, repeater):
+        key = bytes.fromhex(repeater.key)
+        self.request(bytes((PILOT_STATUS_CAPTURE,)) + key, 0)
+        try:
+            header = bytes((SEND_CONTACT_TEXT, CLI_COMMAND, 0)) + bytes(4)
+            self.request(header + key[:6] + b"rules status", TEXT_SENT)
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                reply = self.request(bytes((PILOT_STATUS_CAPTURE,)), PILOT_STATUS_CAPTURE)
+                if len(reply) > 1:
+                    return pairs(reply[1:].decode("ascii"))
+                time.sleep(0.5)
+            raise Failure(f"{self.name} did not receive a fresh status from {repeater.name}.")
+        finally:
+            self.request(bytes((PILOT_STATUS_CAPTURE, 0)), 0)
+
     def identify(self, baseline=False):
         if self.name in REPEATERS:
             if self.cli("get role").lstrip("> ") != "repeater":
@@ -474,6 +491,54 @@ def test_remote_acl(devices, report):
         report["samples"].append({"type": "stock remote authorization", "repeater": role,
                                   "admin_acknowledged": True, "actor_denied": True,
                                   "revision_before": before["rev"], "revision_after": after["rev"]})
+
+
+def run_admin_return(devices, report, config):
+    report["quiet_fixture"] = quiet_fixture(devices, config)
+    admin = devices["ADMIN"]
+    repeaters = [devices[role] for role in REPEATERS]
+    for repeater in repeaters:
+        key = bytes.fromhex(repeater.key)
+        try:
+            contact = admin.request(bytes((GET_CONTACT,)) + key, CONTACT_INFO)
+        except Failure:
+            raise Skip(f"Import the pinned {repeater.name} contact on ADMIN.") from None
+        if contact[1:33] != key:
+            raise Failure(f"ADMIN returned the wrong contact for {repeater.name}.")
+    try:
+        admin.request(bytes((PILOT_STATUS_CAPTURE, 0)), 0)
+    except Failure:
+        raise Skip("ADMIN needs the USB pilot status-capture build.") from None
+
+    def read(repeater, command):
+        return read_pinned_repeater(repeater, config, report, lambda entry: entry.cli(command))
+
+    starting = {repeater.name: pairs(read(repeater, "rules subnet mode")) for repeater in repeaters}
+    touched = []
+    try:
+        for repeater in repeaters:
+            touched.append(repeater)
+            report["cleanup"][repeater.name] = "restore original local mode"
+            for mode in ("normal", "protected", "locked"):
+                if (repeater.cli(f"rules mode {mode}") != "OK"
+                        or pairs(read(repeater, "rules subnet mode")).get("effective") != mode):
+                    raise Failure(f"{repeater.name} did not enter {mode}.")
+                expected = pairs(read(repeater, "rules status"))
+                reply = admin.captured_repeater_status(repeater)
+                if reply != expected or pairs(read(repeater, "rules status")) != expected:
+                    raise Failure(f"{repeater.name} returned different policy status over RF and USB.")
+                report["samples"].append({"type": "admin status reply over LoRa", "repeater": repeater.name,
+                                          "mode": mode, "revision": reply["rev"]})
+    finally:
+        for repeater in touched:
+            try:
+                read(repeater, f'rules mode {starting[repeater.name]["local"]}')
+                if pairs(read(repeater, "rules subnet mode")) == starting[repeater.name]:
+                    report["cleanup"][repeater.name] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        if any(result != "restored" for result in report["cleanup"].values()):
+            raise Failure("The admin-return case could not confirm mode restoration.")
 
 
 def test_modes(devices, report):
@@ -1878,7 +1943,7 @@ def main():
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
     actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot",
                                             "private-modes", "private-onboarding", "private-peer-onboarding",
-                                            "storage-usb", "identity", "public-pilot"))
+                                            "storage-usb", "identity", "public-pilot", "admin-return"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1992,6 +2057,13 @@ def main():
                         run_private_onboarding(devices, report, config)
                         reason = "R2 held transit across reboot and forwarded after a reviewed commit."
                     report.update(status="PASS", reason=reason)
+                elif args.suite == "admin-return":
+                    if not args.isolated_rf:
+                        raise Skip("Admin-return validation requires the isolated private bench.")
+                    stage = "RF"
+                    report["isolated_rf"] = True
+                    run_admin_return(devices, report, config)
+                    report.update(status="PASS", reason="Both repeaters returned authorized status in all modes.")
                 elif args.suite == "public-pilot":
                     if not args.isolated_rf:
                         raise Skip("The Public pilot requires the isolated private bench.")
