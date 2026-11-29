@@ -376,7 +376,9 @@ protected:
   mesh::Identity _pilotPeer, _pilotAuthor, _pilotIngress;
   uint8_t _pilotScope[mesh::authenticated_public::ScopeSize]{};
   bool _pilotPeerSet = false, _pilotAuthorSet = false;
+  bool _pilotProbation = false;
   uint32_t _pilotReference = 0, _pilotLast = 0, _pilotEpoch = 0, _pilotToken = 0;
+  uint32_t _pilotObserved = 0;
   unsigned long _pilotIngressCount = 0, _pilotHandoffCount = 0, _pilotQueued = 0;
   unsigned long _pilotPeerPolicyDrops = 0;
   receive_work::Budget _pilotReceive{1500, 4};

@@ -49,6 +49,7 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
     _pilotSession.reset();
     memset(_pilotScope, 0, sizeof _pilotScope);
     _pilotPeerSet = _pilotAuthorSet = false;
+    _pilotProbation = false;
     strcpy(reply, "OK");
   } else if (!strncmp(command, "scope ", 6)) {
     uint8_t scope[pilot::ScopeSize];
@@ -59,7 +60,7 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
       memcpy(_pilotScope, scope, sizeof scope);
       _pilotIngressCount = _pilotHandoffCount = _pilotQueued = 0;
       _pilotPeerPolicyDrops = 0;
-      _pilotLast = 0;
+      _pilotObserved = _pilotLast = 0;
       strcpy(reply, "OK");
     } else strcpy(reply, "Err - stop pilot and set a fresh scope");
   } else if (!strncmp(command, "peer ", 5)) {
@@ -86,6 +87,17 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
       _pilotAuthorSet = true;
       strcpy(reply, "OK");
     } else strcpy(reply, "Err - set one author and ingress per pilot");
+  } else if (!strcmp(command, "probation")) {
+    const int seconds = _pilotAuthorSet ? _probation.secondsRemaining(_pilotAuthor.pub_key, uptime_millis) : -1;
+    snprintf(reply, 150, "approved=%u observed=%lu remaining-seconds=%d",
+             unsigned(_pilotProbation), static_cast<unsigned long>(_pilotObserved), seconds);
+  } else if (!strcmp(command, "probation on")) {
+    if (!_pilotAuthorSet || mesh::Utils::isZeroes(_pilotScope, sizeof _pilotScope)) {
+      strcpy(reply, "Err - configure the scoped author before approving probation");
+    } else {
+      _pilotProbation = true;
+      strcpy(reply, "OK");
+    }
   } else if (!strcmp(command, "connect")) {
     uint8_t frame[pilot::SetupSize], nonce[pilot::TokenSize];
     _pilotSession.expire(millis());
@@ -129,7 +141,7 @@ void MyMesh::receivePilot(const mesh::Packet& packet) {
       || _filter_prefs.filter_public || _rules.filterEnabled(RuleStore::Public)) return;
   pilot::FrameView view;
   if (!view.parse(frame, length) || view.authorReference() != _pilotReference
-      || view.authorCounter() <= _pilotLast) return;
+      || view.authorCounter() <= _pilotLast || view.authorCounter() <= _pilotObserved) return;
   const bool ingress = view.stage() == pilot::Stage::Ingress;
   if (ingress) {
     if (!self_id.matches(_pilotIngress) || !_pilotSession.active()) return;
@@ -139,9 +151,22 @@ void MyMesh::receivePilot(const mesh::Packet& packet) {
              || !_pilotSession.canReceive(view.linkSequence())
              || !pilot::verifyLink(view, _pilotScope, _pilotPeer, self_id, _pilotSession.rxKey())) return;
   const auto decision = _rules.decide(RuleStore::Client, _pilotAuthor.pub_key);
-  if (decision == RuleStore::Denied || (_rules.mode() != RuleStore::Normal && decision != RuleStore::Allowed)
-      || !_pilotReceive.admit(millis()) || !pilot::verifyAuthor(view, _pilotScope, _pilotAuthor, _pilotIngress)
-      || shouldDropByRate(&packet, _radio_forward_budget)) return;
+  const auto mode = _rules.mode();
+  const bool probation = _pilotProbation && mode == RuleStore::Protected && decision == RuleStore::Unknown;
+  if (decision == RuleStore::Denied || (mode != RuleStore::Normal && decision != RuleStore::Allowed && !probation)
+      || !_pilotReceive.admit(millis()) || !pilot::verifyAuthor(view, _pilotScope, _pilotAuthor, _pilotIngress)) return;
+  if (probation) {
+    _pilotObserved = view.authorCounter();
+    const auto hasDecision = [this](const uint8_t* key, uint8_t subject) {
+      return _rules.decide(static_cast<RuleStore::Subject>(subject), key) != RuleStore::Unknown;
+    };
+    if (!_probation.admitVerified(_pilotAuthor.pub_key, RuleStore::Client, uptime_millis, hasDecision,
+                                   !_rules.enrollmentFrozen())) {
+      ++_probation_drops;
+      return;
+    }
+  }
+  if (shouldDropByRate(&packet, _radio_forward_budget)) return;
 
   if (ingress) {
     uint8_t output[pilot::MaxFrameSize];

@@ -58,6 +58,7 @@ struct Snapshot {
 class Ledger {
   struct Activity {
     uint32_t lastStamp = 0;
+    uint32_t lastMinute = UINT32_MAX;
     uint32_t credit = 0;
     uint8_t candidates = 0;
     bool committed = false;
@@ -103,7 +104,20 @@ public:
   bool admit(const uint8_t* key, uint8_t subject, uint32_t stamp, uint32_t wallSeconds, uint64_t uptimeMs, bool transit,
              HasDecision hasDecision, bool canStart = true) {
     if (!freshStamp(stamp, wallSeconds, uptimeMs)) return false;
+    return admitCandidate(key, subject, stamp, uptimeMs, transit, hasDecision, canStart);
+  }
 
+  // The caller must authenticate the complete message and reject replay first.
+  template<typename HasDecision>
+  bool admitVerified(const uint8_t* key, uint8_t subject, uint64_t uptimeMs, HasDecision hasDecision,
+                     bool canStart = true) {
+    return admitCandidate(key, subject, 0, uptimeMs, true, hasDecision, canStart);
+  }
+
+private:
+  template<typename HasDecision>
+  bool admitCandidate(const uint8_t* key, uint8_t subject, uint32_t stamp, uint64_t uptimeMs, bool transit,
+                      HasDecision hasDecision, bool canStart) {
     const uint32_t now = elapsed(uptimeMs);
     size_t index = find(key);
     if (index == Capacity) {
@@ -123,9 +137,14 @@ public:
     }
 
     auto& activity = _activity[index];
-    if (stamp <= activity.lastStamp) return false;
-    if (stamp / 60 != activity.lastStamp / 60) activity.candidates = 0;
-    activity.lastStamp = stamp;
+    if (stamp) {
+      if (stamp <= activity.lastStamp) return false;
+      activity.lastStamp = stamp;
+    }
+    if (activity.lastMinute != now / 60) {
+      activity.lastMinute = now / 60;
+      activity.candidates = 0;
+    }
     if (!transit || !activity.committed || activity.candidates >= PerKeyPerMinute) return false;
     ++activity.candidates;
 
@@ -144,6 +163,7 @@ public:
     return true;
   }
 
+public:
   template<typename Save>
   void checkpoint(uint64_t uptimeMs, Save save) {
     const uint32_t now = elapsed(uptimeMs);
@@ -166,11 +186,16 @@ public:
     }
   }
 
-  int hoursRemaining(const uint8_t* key, uint64_t uptimeMs) const {
+  int secondsRemaining(const uint8_t* key, uint64_t uptimeMs) const {
     const size_t index = find(key);
     if (index == Capacity) return -1;
     const uint32_t age = elapsed(uptimeMs) - _snapshot.entries[index].started.get();
-    return age < DurationSeconds ? int((DurationSeconds - age + 3599) / 3600) : 0;
+    return age < DurationSeconds ? int(DurationSeconds - age) : 0;
+  }
+
+  int hoursRemaining(const uint8_t* key, uint64_t uptimeMs) const {
+    const int seconds = secondsRemaining(key, uptimeMs);
+    return seconds < 0 ? -1 : (seconds + 3599) / 3600;
   }
 };
 
