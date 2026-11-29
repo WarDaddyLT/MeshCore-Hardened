@@ -2,7 +2,7 @@
 
 Build and flash development firmware as each feature lands. Formal native and four-device hardware testing follow feature implementation.
 
-First Alpha uses local policy entered and verified on each repeater through the authorized admin CLI. Automatic policy distribution, remote applied-policy confirmation, and onboarding from a peer move to the post-Alpha policy synchronization milestone. Validate manual onboarding alongside the existing physical bad-actor and legitimate-delivery checks. [Manual workflow](hardened-repeater-cli.md#first-alpha-manual-policy)
+First Alpha uses local policy entered and verified on each standalone repeater through the authorized admin CLI. Named subnets, subnet onboarding, automatic policy distribution, and remote applied-policy confirmation move to the post-Alpha milestone. Validate local policy installation, readback, and persistence alongside the physical bad-actor and legitimate-delivery checks. [Manual workflow](hardened-repeater-cli.md#first-alpha-manual-policy)
 
 First Alpha includes the authenticated Public group-text pilot with dedicated companion firmware. Keep ordinary stock traffic in Normal. The pilot uses manually installed full keys, original-author proofs that survive each hop, and authenticated directed repeater handoffs. [Protocol and acceptance plan](authenticated-messaging-plan.md)
 
@@ -20,14 +20,14 @@ First Alpha includes the authenticated Public group-text pilot with dedicated co
 | Locked mode and enrollment freeze | IN PROGRESS (RF validation pending) | Fresh allowlisted transit, persistent independent freeze, conservative expiry, and local operator recovery. |
 | Direct-neighbour notifications | VERIFIED (build) | Private-channel notices for verified zero-hop observations, with a bounded deduplication table and send interval. |
 | Policy synchronization | POST-ALPHA | Signed, encrypted global and regional updates between provisioned repeaters, including deletion records and explicit reconciliation. Builds exist. |
-| Scoped publishing authority | POST-ALPHA | Scoped publisher grants and durable retirement for a compromised origin. Manual subnet membership remains part of Alpha onboarding. |
+| Scoped publishing authority | POST-ALPHA | Scoped publisher grants and durable retirement for a compromised origin. |
 | Authenticated policy peers | POST-ALPHA | Fresh signed proofs establish directional session keys. Accepted policy requires both an authenticated peer and the original authorized publisher's signature. |
-| Managed onboarding hold | IN PROGRESS (RF validation pending) | New subnet assignments durably hold radio and bridge transit. Local administration and authenticated setup remain available. A verified initial policy commit is required to release the hold. |
+| Named subnet onboarding hold | POST-ALPHA | New subnet assignments durably hold radio and bridge transit until reviewed activation. |
 | Subnet mode propagation | POST-ALPHA | Signed mode changes fit one control payload and stay within the configured subnet. A member retains its committed revision across reboot and partitions. Local restrictions can keep its effective mode stricter. |
 | Applied-policy confirmation | POST-ALPHA | On-demand authenticated subnet status distinguishes a recent matching reply from stale and unknown peers. Re-established sessions queue current policy and eligible deletion checkpoints. |
-| Manual onboarding | IN PROGRESS (RF validation pending) | An authorized administrator can review and commit local starting policy while transit remains held. Activation requires a durable commit of the reviewed revision. |
+| Manual standalone policy | IN PROGRESS (RF validation pending) | Apply local policy on both repeaters through the authorized admin CLI and verify readback and persistence. |
 | Peer onboarding | POST-ALPHA | An authenticated peer can supply a signed, scoped snapshot in bounded blocks. Verified staging preserves the forwarding hold. |
-| Verified onboarding activation | IN PROGRESS (RF validation pending) | First Alpha verifies revision-bound review and durable activation of manually entered policy. |
+| Verified subnet onboarding activation | POST-ALPHA | Revision-bound review and durable activation of a named subnet. |
 | Optional room identity | VERIFIED (build) | Separate persistent room identity, signed contact export, and a read-only room adapter. It defaults off pending stock Android validation. |
 | Authenticated Public group-text pilot | TODO | Design, build, and validate the single-frame pilot on both managed repeaters and pilot companions. [MSHCHRD-84](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/84) |
 | RAK3401 development flash | VERIFIED | USB DFU completed. The repeater returned in application mode and responded to `rules status` with revision 0, open mode, and capacity for 24 records. |
@@ -42,6 +42,18 @@ pio test -e native -e native_kiss_modem -e native_savemesh -e native_savemesh_pr
 The five native environments passed 83 tests on the alpha development branch. The hardened suite exercises the production rule store, peer session, receive checks, probation ledger, and airtime budgets with real Ed25519 and SHA-256 and a fault-injecting filesystem. Physical LoRa and Android behavior remain separate release checks.
 
 The firmware CLI and the development limits are documented in the [repeater CLI guide](hardened-repeater-cli.md).
+
+## Release progress
+
+Track release readiness by the evidence in the following issues. Design documents, merged implementation, native test results, and exact-image hardware results record different milestones. Parent issues summarize their children.
+
+| Release evidence | Source of record |
+| --- | --- |
+| Final native regression and authenticated protocol vectors | [MSHCHRD-25](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/25) |
+| Stock-client bad-actor containment and continued legitimate service | [MSHCHRD-27](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/27), including the [routed baseline comparison](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/72) |
+| Exact-image board, resource, upgrade, and rollback evidence | [MSHCHRD-28](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/28) |
+| Authenticated Public delivery, replay resistance, and local revocation across two hops | [MSHCHRD-92](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/92) |
+| Verified artifact hashes, release notes, and publication | [MSHCHRD-29](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) |
 
 ### Blacklist RF bench
 
@@ -109,9 +121,9 @@ Use these initial thresholds for the controlled alpha bench. Confirm the packet 
 | --- | --- |
 | Quiet Normal | At least 95% stock-client delivery. The 95th-percentile delivery time is at most the baseline value plus the greater of two seconds or 20%. |
 | Normal under controlled load in a different category | At least 90% delivery for the legitimate messages, with 95th-percentile delivered-message latency at most 15 seconds. Record attacker-category forwarding airtime against the configured cap and confirm dispatcher limits. |
-| Separate unaffected subnet | Meets the quiet Normal thresholds while the other subnet changes mode or experiences controlled abuse. |
+| Unaffected repeater | Meets the quiet Normal thresholds while the other repeater changes local mode or experiences controlled abuse. |
 | Protected and Locked | Zero forwarded frames from the disallowed test classes or attributable banned keys. Verify intended stock exclusions, allowed attributable traffic, and unchanged policy on the unaffected subnet. |
-| Recovery and manual onboarding | Zero managed forwards before the reviewed manual policy commits. Validate the applied revision and return to quiet Normal thresholds after restoring Normal and clearing the controlled load. |
+| Local policy and recovery | Verify local settings through the authorized CLI, including readback after reboot. Return to quiet Normal thresholds after restoring Normal and clearing the controlled load. |
 | Authenticated Public pilot | Prove two managed hops, continued enrolled delivery, and rejection of traffic from a client or repeater after local revocation. Record exact image hashes, path and TX evidence, throughput and resource costs. |
 
 Record every attempted legitimate send in the delivery-rate denominator. Report latency for delivered messages. A same-class legacy spam test measures total class containment and documents any stock-message loss separately because the repeater has no verifiable sender to prioritize within that class.

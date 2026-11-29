@@ -1,6 +1,6 @@
 # Authenticated messaging implementation plan
 
-First Alpha includes single-frame authenticated Public group text. A legitimate enrolled client should be able to communicate through Protected and Locked while managed repeaters stop forwarding locally revoked client and repeater keys. The [project goals](../GOALS.MD) define the outcome. The [first Alpha plan](implementation-plan.md) retains its stock-client compatibility and physical release gates.
+First Alpha includes single-frame authenticated Public group text through standalone managed repeaters. A legitimate enrolled client should be able to communicate through Protected and Locked while those repeaters stop forwarding traffic associated with locally revoked client and repeater keys. The [project goals](../GOALS.MD) define the outcome. The [first Alpha plan](implementation-plan.md) retains its stock-client compatibility and physical release gates.
 
 ## Scope and success criteria
 
@@ -22,7 +22,7 @@ Each verifier checks the exact signed message and its version, purpose, channel,
 
 Use Ed25519 as the initial author-signature design. A signed advert can introduce the full public key. An operator can also enter it directly without an advert. The authorized CLI approves the key, and the client keeps the private signing key on-device. A short enrolled key reference only selects the full key. Handle ambiguous references and maintain bounded replay state across reboot or credential changes.
 
-Provision trusted repeater neighbours separately from client enrollment. Explore an authenticated key exchange and a 16-byte HMAC-SHA-256 tag with a separate per-session counter. Bind routing information that changes at each hop to the link tag. Rekey before counter reuse and define how sessions restart after reboot. Reuse reviewed primitives and evaluate which existing peer-session components fit the data path. Each managed hop replaces the link tag and keeps the original client signature.
+Provision trusted repeater neighbours separately from client enrollment. Establish the pilot's directed sessions through manually installed peer keys. The sessions must work without named subnet membership, a signed subnet mode, or automatic policy synchronization. Explore an authenticated key exchange and a 16-byte HMAC-SHA-256 tag with a separate per-session counter. Bind routing information that changes at each hop to the link tag. Rekey before counter reuse and define how sessions restart after reboot. Reuse reviewed primitives and evaluate which existing peer-session components fit the data path. Each managed hop replaces the link tag and keeps the original client signature.
 
 The first-hop path idea supplies frame capacity for an explicitly versioned authentication envelope. A stock client sends zero first-hop path entries. After ingress verification, use the normal path field for two-byte routing entries. Define mixed-profile decoding and downgrade handling before implementation.
 

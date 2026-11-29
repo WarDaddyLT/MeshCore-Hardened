@@ -6,7 +6,7 @@
 
 MeshCore Hardened is repeater firmware for LoRa MeshCore networks. It retains the SaveMeshcore packet filters and adds persistent per-key rules, private direct-neighbour notices, encrypted policy synchronization between trusted repeaters, and an optional read-only administration room. Run official MeshCore firmware on your companion radios.
 
-**First Alpha uses manually configured policy.** Apply the same local policy commands through the authorized admin CLI on each repeater that needs them. Rule sharing, fleet mode propagation, and peer snapshot onboarding are post-Alpha. [First Alpha policy workflow](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
+**First Alpha uses manually configured standalone repeaters.** Apply local modes and policy through the authorized admin CLI on each repeater that needs them. Named subnets, subnet onboarding, and automatic policy sharing are post-Alpha. [First Alpha policy workflow](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
 
 **First Alpha also targets authenticated Public group text.** The pilot uses updated companion firmware and two managed repeaters. It retains the original author proof and authenticates each directed repeater handoff. Standard companions continue to use ordinary traffic in Normal. [Authenticated Public pilot plan](docs/authenticated-messaging-plan.md)
 
@@ -250,7 +250,7 @@ Use `neighbours status` for `channel`, `observed`, and `pending`. Use `neighbour
 
 ## Share signed rules between repeaters
 
-Over-the-air synchronization is opt-in development functionality and scheduled after First Alpha. Use the local CLI workflow for Alpha deployment. [First Alpha policy workflow](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
+Named subnets and over-the-air synchronization are opt-in development functionality scheduled after First Alpha. Use the standalone local CLI workflow for Alpha deployment. [First Alpha policy workflow](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
 
 A repeater assigned to a managed subnet with `rules subnet <name>` holds transit while it is onboarding. Check `rules onboarding` for its state. To commission it without a peer, enter and inspect its starting policy through the admin CLI, run `rules onboarding review`, then commit the displayed token with `rules onboarding commit <review>`. A failed write or a changed policy leaves transit held. [Manual onboarding](docs/hardened-repeater-cli.md#manual-onboarding)
 

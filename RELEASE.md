@@ -4,7 +4,7 @@
 
 The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) records the required physical validation. Before creating a GitHub Alpha release, record the firmware Git commit and SHA-256 of both installed repeater images in the local bench configuration, complete the four-device validation, and link the passing evidence from the issue.
 
-First Alpha uses local policy entered on each repeater through the authorized admin CLI. Verify policy readback and reviewed manual onboarding. Automatic policy propagation, remote applied-policy confirmation, and peer snapshot onboarding are post-Alpha. [Manual policy procedure](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
+First Alpha uses local policy entered and verified on each standalone repeater through the authorized admin CLI. Named subnets, subnet onboarding, automatic policy propagation, and remote applied-policy confirmation are post-Alpha. [Manual policy procedure](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
 
 First Alpha also requires the authenticated Public pilot on the exact candidate. Record the pilot companion image hashes, two-repeater forwarding evidence, rejection after local revocation, and continued legitimate delivery. The stock ACTOR test and stock Normal compatibility checks remain required. [Pilot acceptance issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/92)
 
@@ -18,7 +18,7 @@ python3 scripts/package_alpha_candidate.py \
   --output out/repeaters/alpha-candidate
 ```
 
-Use the standalone `--suite actor` report from the isolated bench. The output contains both images, `SHA256SUMS.txt`, and an evidence manifest linking the exact images to the test run. Keep the original report with the release evidence. The GitHub release gate also requires the remaining acceptance results in the release issue. The local command produces no GitHub draft or tag.
+Use the standalone `--suite actor` report from the isolated bench. The output contains both images, `SHA256SUMS.txt`, and an evidence manifest linking the exact images to the stock test run. Include the separate passing Public pilot report and matching companion and repeater hashes in the First Alpha release evidence. The current local command verifies the stock report. Check all release evidence under MSHCHRD-29 before creating a tag or draft.
 
 ## GitHub release
 
