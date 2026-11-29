@@ -107,7 +107,10 @@ void MyMesh::receivePilot(const mesh::Packet& packet) {
   _pilotSession.expire(millis());
   if (!pilotPeerAllowed()) {
     _pilotSession.reset();
-    ++_pilotPeerPolicyDrops;
+    if (packet.header == pilot::ControlHeader
+        || (packet.getPathHashCount() == 1 && self_id.isHashMatch(packet.path, 2))) {
+      ++_pilotPeerPolicyDrops;
+    }
     return;
   }
   uint8_t frame[MAX_TRANS_UNIT];
