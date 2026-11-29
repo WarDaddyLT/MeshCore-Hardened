@@ -369,7 +369,7 @@ def find_unacknowledged_deny(device, key, revision):
     return find_unacknowledged_rule(device, "deny", key, revision)
 
 
-def find_unacknowledged_rule(device, expected_kind, key, revision, expected_scope="local"):
+def find_unacknowledged_rule(device, expected_kind, key, revision, expected_scope="local", expected_subject="client"):
     # Only recover a lost acknowledgment when exactly one policy change
     # occurred and the newly visible rule matches this isolated trial.
     status = pairs(device.cli("rules status"))
@@ -387,7 +387,7 @@ def find_unacknowledged_rule(device, expected_kind, key, revision, expected_scop
         next_cursor = int(next_field.removeprefix("next="))
         if next_cursor <= cursor:
             raise Failure(f"{device.name} returned an invalid rule cursor.")
-        if (kind, subject, value.lower(), scope) == (expected_kind, "client", key, expected_scope):
+        if (kind, subject, value.lower(), scope) == (expected_kind, expected_subject, key, expected_scope):
             matches.append(rule_id)
         cursor = next_cursor
     if len(matches) != 1 or not re.fullmatch(r"[0-9a-fA-F]{32}", matches[0]):
@@ -1479,12 +1479,84 @@ REMAINING = ("remaining ACL cases", "complete filter regression", "physical part
 FLOOD_ADVERT_SUITES = {"actor", "filtering", "security", "shared", "onboarding-manual", "onboarding-peer"}
 
 
-def run_public_pilot(devices, report, config):
+def run_public_pilot(devices, report, config, reverse=False, mode="normal"):
+    report["pilot_mode"] = mode
+    if mode == "normal":
+        run_public_pilot_route(devices, report, config, reverse)
+        return
+
+    def read(node, command):
+        return read_pinned_repeater(node, config, report, lambda entry: entry.cli(command))
+
+    def mode_state(node):
+        return pairs(read(node, "rules subnet mode"))
+
+    repeaters = tuple(devices[role] for role in REPEATERS)
+    starting = {node.name: mode_state(node) for node in repeaters}
+    touched = []
+    added = []
+    try:
+        for node, peer in (repeaters, repeaters[::-1]):
+            grants = [("client", devices["ADMIN"].key)]
+            if mode == "locked":
+                grants.append(("repeater", peer.key))
+            for subject, key in grants:
+                trust = pairs(read(node, f"rules device {subject} {key}")).get("trust")
+                if trust == "allowed":
+                    continue
+                if trust != "unknown":
+                    raise Skip(f"{node.name} has incompatible {subject} policy for this positive case.")
+                revision = int(pairs(read(node, "rules status"))["rev"])
+                label = f"{node.name} pilot {subject} allow"
+                report["cleanup"][label] = "inspect rules list for temporary allow"
+                try:
+                    reply = node.cli(f"rules add allow {subject} {key} local")
+                except (Failure, OSError, serial.SerialException):
+                    reply = ""
+                match = RULE.fullmatch(reply)
+                rule_id = match[1] if match else read_pinned_repeater(
+                    node, config, report,
+                    lambda entry: find_unacknowledged_rule(entry, "allow", key, revision, expected_subject=subject))
+                if not rule_id:
+                    report["cleanup"].pop(label)
+                    raise Failure(f"{node.name} did not create the temporary {subject} allow.")
+                added.append((node, rule_id, label))
+                report["temporary_rules"][label] = rule_id
+        for node in repeaters:
+            touched.append(node)
+            report["cleanup"][f"{node.name} pilot mode"] = "restore original mode"
+            if node.cli(f"rules mode {mode}") != "OK" or mode_state(node).get("effective") != mode:
+                raise Failure(f"{node.name} did not enter {mode}.")
+        report["pilot_policy"] = {node.name: pairs(read(node, "rules status")) for node in repeaters}
+        run_public_pilot_route(devices, report, config, reverse)
+    finally:
+        for node in touched:
+            label = f"{node.name} pilot mode"
+            try:
+                read(node, f'rules mode {starting[node.name]["local"]}')
+                if mode_state(node) == starting[node.name]:
+                    report["cleanup"][label] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        for node, rule_id, label in reversed(added):
+            try:
+                read(node, f"rules delete {rule_id}")
+                if read(node, f"rules show {rule_id}") == "Err - no active rule":
+                    report["cleanup"][label] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        if any(value not in ("restored", "pilot stopped") for value in report["cleanup"].values()):
+            raise Failure("Temporary pilot policy cleanup failed. See report cleanup.")
+
+
+def run_public_pilot_route(devices, report, config, reverse):
     report["quiet_fixture"] = quiet_fixture(devices, config)
-    r1, r2, admin = (devices[role] for role in ("R1", "R2", "ADMIN"))
+    origin, target = (devices[role] for role in (("R2", "R1") if reverse else REPEATERS))
+    admin = devices["ADMIN"]
+    report["pilot_route"] = [admin.name, origin.name, target.name]
     active_scope = token_hex(16)
     reference = struct.pack("<I", 1)
-    author = reference.hex() + admin.key + r1.key
+    author = reference.hex() + admin.key + origin.key
     touched = []
     def stats(device):
         return read_pinned_repeater(device, config, report, lambda entry: pairs(entry.cli("pilot stats")))
@@ -1498,7 +1570,7 @@ def run_public_pilot(devices, report, config):
         raise Failure(f"Timed out waiting for {description}.")
 
     try:
-        for node, peer in ((r1, r2), (r2, r1)):
+        for node, peer in ((origin, target), (target, origin)):
             if "session" not in stats(node):
                 raise Skip(f"{node.name} does not expose the Public pilot firmware.")
             touched.append(node)
@@ -1506,9 +1578,9 @@ def run_public_pilot(devices, report, config):
                             f"pilot author {author}"):
                 if node.cli(command) != "OK":
                     raise Failure(f"{node.name} did not accept the local pilot configuration.")
-        if r1.cli("pilot connect") != "OK":
-            raise Failure("R1 did not queue pilot session setup.")
-        wait_until(lambda: all(stats(node)["session"] == "1" for node in (r1, r2)), "both authenticated peers")
+        if origin.cli("pilot connect") != "OK":
+            raise Failure(f"{origin.name} did not queue pilot session setup.")
+        wait_until(lambda: all(stats(node)["session"] == "1" for node in (origin, target)), "both authenticated peers")
         report["samples"].append({"type": "directed peer setup", "R1": "authenticated", "R2": "authenticated"})
 
         def pin_sender():
@@ -1527,19 +1599,19 @@ def run_public_pilot(devices, report, config):
         wait_until(pin_sender, "the pinned ADMIN USB connection", timeout=18)
         counter = int(time.time())
         payload = (bytes((0xf0, config["bench_channel_slots"]["ADMIN"]))
-                   + bytes.fromhex(active_scope + r1.key) + reference
+                   + bytes.fromhex(active_scope + origin.key) + reference
                    + struct.pack("<I", counter) + b"HIL authenticated pilot")
         try:
             admin.request(payload, 0)
         except serial.SerialException as error:
             raise Failure(f"ADMIN USB failed while submitting the pilot message: {error}") from error
-        wait_until(lambda: stats(r2)["last"] == str(counter), "the R2 authenticated receipt")
-        origin, target = stats(r1), stats(r2)
-        if (origin["last"] != str(counter) or origin["ingress"] != "1" or origin["queued"] != "1"
-                or origin["handoff"] != "0" or target["ingress"] != "0" or target["handoff"] != "1"):
+        wait_until(lambda: stats(target)["last"] == str(counter), f"the {target.name} authenticated receipt")
+        sent, received = stats(origin), stats(target)
+        if (sent["last"] != str(counter) or sent["ingress"] != "1" or sent["queued"] != "1"
+                or sent["handoff"] != "0" or received["ingress"] != "0" or received["handoff"] != "1"):
             raise Failure("The repeaters did not confirm distinct client ingress and directed handoff.")
         report["samples"].append({"type": "authenticated client ingress and directed handoff",
-                                  "R1": origin, "R2": target})
+                                  origin.name: sent, target.name: received})
     finally:
         for node in touched:
             try:
@@ -1549,7 +1621,7 @@ def run_public_pilot(devices, report, config):
                 report["cleanup"][node.name] = "pilot stopped"
             except (Failure, OSError, serial.SerialException):
                 report["cleanup"][node.name] = "pilot stop unconfirmed"
-    if any(status != "pilot stopped" for status in report["cleanup"].values()):
+    if any(report["cleanup"][node.name] != "pilot stopped" for node in touched):
         raise Failure("The pilot cleanup could not be confirmed.")
 
 
@@ -1590,6 +1662,10 @@ def main():
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
+    parser.add_argument("--pilot-reverse", action="store_true",
+                        help="Use ThinkNode ingress and RAK handoff receipt in the public pilot.")
+    parser.add_argument("--pilot-mode", choices=("normal", "protected", "locked"), default="normal",
+                        help="Run the public pilot with temporary local policy for this mode.")
     parser.add_argument("--baseline", action="store_true",
                         help="Select the SaveMeshcore firmware profile for preflight or quiet measurement.")
     parser.add_argument("--baseline-report", type=Path, help="Use a prior SaveMeshcore quiet JSON report.")
@@ -1598,6 +1674,8 @@ def main():
     parser.add_argument("--isolated-rf", action="store_true",
                         help="Confirm legal settings and RF isolation and authorize temporary local bench settings.")
     args = parser.parse_args()
+    if (args.pilot_reverse or args.pilot_mode != "normal") and args.suite != "public-pilot":
+        parser.error("--pilot-reverse and --pilot-mode require --suite public-pilot")
     if args.check_quiet_config and not args.preflight:
         parser.error("--check-quiet-config requires --preflight")
     if args.baseline and not (args.preflight or args.suite in ("quiet", "quiet-probe")):
@@ -1692,8 +1770,9 @@ def main():
                         raise Skip("The Public pilot requires the isolated private bench.")
                     stage = "RF"
                     report["isolated_rf"] = True
-                    run_public_pilot(devices, report, config)
-                    report.update(status="PASS", reason="Signed client ingress and authenticated R1-to-R2 handoff passed.")
+                    run_public_pilot(devices, report, config, reverse=args.pilot_reverse, mode=args.pilot_mode)
+                    route = " → ".join(report["pilot_route"])
+                    report.update(status="PASS", reason=f"Signed client ingress and authenticated handoff passed on {route}.")
                 elif args.suite == "private-modes":
                     if not args.isolated_rf:
                         raise Skip("Private mode trials require the isolated RF fixture.")

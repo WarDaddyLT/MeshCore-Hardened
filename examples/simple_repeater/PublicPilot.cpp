@@ -5,6 +5,16 @@
 
 namespace pilot = mesh::authenticated_public;
 
+bool MyMesh::pilotPeerAllowed() const {
+  if (!_pilotPeerSet) return false;
+  const auto decision = _rules.decide(RuleStore::Repeater, _pilotPeer.pub_key);
+  const auto mode = _rules.mode();
+  if (mode == RuleStore::Locked || mode == RuleStore::LegacyRestricted) {
+    return decision == RuleStore::Allowed;
+  }
+  return decision != RuleStore::Denied;
+}
+
 bool MyMesh::pilotToken(uint8_t* token) {
   if (!_pilotEpoch) _pilotEpoch = _rules.reservePeerEpoch();
   if (!_pilotEpoch || _pilotToken == UINT32_MAX) return false;
@@ -31,9 +41,10 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
   command += 6;
   if (!strcmp(command, "stats")) {
     _pilotSession.expire(millis());
-    snprintf(reply, 150, "session=%u ingress=%lu handoff=%lu queued=%lu last=%lu",
+    if (!pilotPeerAllowed()) _pilotSession.reset();
+    snprintf(reply, 150, "session=%u ingress=%lu handoff=%lu queued=%lu last=%lu peer-drop=%lu",
         unsigned(_pilotSession.active()), _pilotIngressCount, _pilotHandoffCount, _pilotQueued,
-        static_cast<unsigned long>(_pilotLast));
+        static_cast<unsigned long>(_pilotLast), _pilotPeerPolicyDrops);
   } else if (!strcmp(command, "stop")) {
     _pilotSession.reset();
     memset(_pilotScope, 0, sizeof _pilotScope);
@@ -47,6 +58,7 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
         && !mesh::Utils::isZeroes(scope, sizeof scope)) {
       memcpy(_pilotScope, scope, sizeof scope);
       _pilotIngressCount = _pilotHandoffCount = _pilotQueued = 0;
+      _pilotPeerPolicyDrops = 0;
       _pilotLast = 0;
       strcpy(reply, "OK");
     } else strcpy(reply, "Err - stop pilot and set a fresh scope");
@@ -77,8 +89,7 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
   } else if (!strcmp(command, "connect")) {
     uint8_t frame[pilot::SetupSize], nonce[pilot::TokenSize];
     _pilotSession.expire(millis());
-    if (!_pilotPeerSet || mesh::Utils::isZeroes(_pilotScope, sizeof _pilotScope)
-        || _rules.decide(RuleStore::Repeater, _pilotPeer.pub_key) == RuleStore::Denied
+    if (!pilotPeerAllowed() || mesh::Utils::isZeroes(_pilotScope, sizeof _pilotScope)
         || !pilotToken(nonce)) {
       strcpy(reply, "Err - pilot peer unavailable");
     } else {
@@ -92,10 +103,11 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
 }
 
 void MyMesh::receivePilot(const mesh::Packet& packet) {
-  if (!_pilotPeerSet || mesh::Utils::isZeroes(_pilotScope, sizeof _pilotScope)) return;
+  if (mesh::Utils::isZeroes(_pilotScope, sizeof _pilotScope)) return;
   _pilotSession.expire(millis());
-  if (_rules.decide(RuleStore::Repeater, _pilotPeer.pub_key) == RuleStore::Denied) {
+  if (!pilotPeerAllowed()) {
     _pilotSession.reset();
+    ++_pilotPeerPolicyDrops;
     return;
   }
   uint8_t frame[MAX_TRANS_UNIT];
@@ -110,6 +122,7 @@ void MyMesh::receivePilot(const mesh::Packet& packet) {
     return;
   }
   if (!_pilotAuthorSet || _prefs.disable_fwd || !_rules.transitAllowed()
+      || _rules.trafficPolicy().drops(packet.getPayloadType())
       || _filter_prefs.filter_public || _rules.filterEnabled(RuleStore::Public)) return;
   pilot::FrameView view;
   if (!view.parse(frame, length) || view.authorReference() != _pilotReference

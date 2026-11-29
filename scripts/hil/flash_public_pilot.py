@@ -86,6 +86,8 @@ def main():
     parser.add_argument("--esptool", type=Path, required=True)
     parser.add_argument("--observer", type=Path,
                         help="Restore private settings on the pinned e-ink if DFU changes its MeshCore key.")
+    parser.add_argument("--repeaters-only", action="store_true",
+                        help="Keep the already-pinned ADMIN application and install the two repeater images.")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--isolated-rf", action="store_true", required=True)
     args = parser.parse_args()
@@ -94,15 +96,22 @@ def main():
     images = {
         "R1": args.build_dir / R1_ENV / "firmware.zip",
         "R2": args.build_dir / R2_ENV / "firmware.bin",
-        "ADMIN": args.build_dir / ADMIN_ENV / "firmware.zip",
     }
+    if not args.repeaters_only:
+        images["ADMIN"] = args.build_dir / ADMIN_ENV / "firmware.zip"
     digests = {role: sha256(image.read_bytes()).hexdigest() for role, image in images.items()}
     for role in ("R1", "ADMIN"):
-        verified_package(images[role], digests[role])
+        if role in images:
+            verified_package(images[role], digests[role])
     verify_image(images["R2"], digests["R2"])
     config = json.loads(args.config.read_text())
     if not config.get("direct_adverts_only") or not config.get("private_channel_only"):
         raise Failure("Use the private-only, direct-advert bench config.")
+    if args.repeaters_only:
+        admin = config["roles"]["ADMIN"]
+        if (not re.fullmatch(r"[0-9a-f]{40}", admin.get("firmware_git_sha", ""))
+                or not re.fullmatch(r"[0-9a-f]{64}", admin.get("firmware_sha256", ""))):
+            raise Failure("Record the pinned ADMIN pilot image before installing only the repeaters.")
     selected = select_ports(config)
     bindings = {port.device: port for port in ports()}
     with ExitStack() as stack:
@@ -122,21 +131,22 @@ def main():
     print("R1 application programmed.", flush=True)
     flash_r2(selected["R2"], args.build_dir / R2_ENV, images["R2"], digests["R2"], args.esptool)
     print("R2 application programmed and verified.", flush=True)
-    flash_admin(bindings[selected["ADMIN"]], images["ADMIN"], args.nrfutil, digests["ADMIN"])
-    print("ADMIN application programmed.", flush=True)
-    with ExitStack() as stack:
-        admin = Device("ADMIN", select_ports(config)["ADMIN"])
-        stack.callback(admin.usb.close)
-        time.sleep(1)
-        admin.identify()
-        admin_config = config["roles"]["ADMIN"]
-        if admin.key != admin_config["public_key"].lower():
-            if not args.observer or not admin_config.get("serial_number"):
-                raise Failure("ADMIN identity changed after DFU. Verify its USB serial and re-pin with bench.sh setup.")
-            slot = configure_companion(admin, "Bench Client A", observer_secret(args.observer))
-            delete_other_channels(admin, slot)
-            config["bench_channel_slots"]["ADMIN"] = slot
-            admin_config.update(public_key=admin.key, display_name="Bench Client A")
+    if not args.repeaters_only:
+        flash_admin(bindings[selected["ADMIN"]], images["ADMIN"], args.nrfutil, digests["ADMIN"])
+        print("ADMIN application programmed.", flush=True)
+        with ExitStack() as stack:
+            admin = Device("ADMIN", select_ports(config)["ADMIN"])
+            stack.callback(admin.usb.close)
+            time.sleep(1)
+            admin.identify()
+            admin_config = config["roles"]["ADMIN"]
+            if admin.key != admin_config["public_key"].lower():
+                if not args.observer or not admin_config.get("serial_number"):
+                    raise Failure("ADMIN identity changed after DFU. Verify its USB serial and re-pin with bench.sh setup.")
+                slot = configure_companion(admin, "Bench Client A", observer_secret(args.observer))
+                delete_other_channels(admin, slot)
+                config["bench_channel_slots"]["ADMIN"] = slot
+                admin_config.update(public_key=admin.key, display_name="Bench Client A")
     for role, digest in digests.items():
         config["roles"][role].update(firmware_git_sha=args.commit, firmware_sha256=digest)
     fd = os.open(args.output_config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
