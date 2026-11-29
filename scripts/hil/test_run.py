@@ -14,7 +14,7 @@ from thinknode_rollback import app_slot
 from run import RAW_RX, ROLES, Skip, decode_advert, decode_public_text, find_unacknowledged_deny, pin_keys, write_report
 from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failure, decode_cli_reply, find_unacknowledged_rule
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
-from run import test_peer_onboarding as run_peer_onboarding
+from run import test_peer_onboarding as run_peer_onboarding, wait_for_peer_snapshot
 from run import confirm_sync_command, test_sync_fresh as run_sync_fresh
 from run import read_pinned_repeater, run_private_modes, run_reboot, sample_private_mode
 from run import decode_quiet_receipt, quiet_criteria, quiet_fixture, quiet_summary, validate_quiet_baseline, run_scenarios, pairs, test_shared_rule_recovery as run_shared_rule_recovery
@@ -330,6 +330,17 @@ class ManualOnboardingTest(unittest.TestCase):
 
 
 class PeerOnboardingTest(unittest.TestCase):
+    def test_interrupt_requires_a_partial_snapshot(self):
+        joining = Mock()
+        joining.cli.side_effect = ["peer=pending received=0 transit=held",
+                                   "peer=pending received=150 transit=held"]
+        with patch("run.time.sleep"):
+            self.assertEqual(wait_for_peer_snapshot(joining, partial=True)["received"], "150")
+        joining.cli.side_effect = None
+        joining.cli.return_value = "peer=staged received=513 transit=held"
+        with self.assertRaisesRegex(Failure, "completed the snapshot"):
+            wait_for_peer_snapshot(joining, partial=True)
+
     def test_snapshot_is_staged_with_matching_policy_before_activation(self):
         provider_key, joining_key = "11" * 32, "22" * 32
         mode = "subnet=bench mode=normal rev=0000000000000007 local=normal effective=normal"

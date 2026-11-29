@@ -1179,7 +1179,7 @@ def test_peer_onboarding(devices, report):
     activate_onboarding(devices, report, stage_peer_onboarding(devices, report))
 
 
-def stage_peer_onboarding(devices, report):
+def stage_peer_onboarding(devices, report, interrupt=False):
     pending = onboarding_fixture(devices)
     provider, joining = devices["R1"], devices["R2"]
     if pairs(joining.cli("rules onboarding peer")).get("peer") != "idle":
@@ -1200,6 +1200,8 @@ def stage_peer_onboarding(devices, report):
     try:
         if joining.cli(f"rules onboarding peer fetch {provider.key}") != "OK - policy snapshot request queued":
             raise Failure("R2 did not accept a snapshot request from the approved R1 provider.")
+        if interrupt:
+            return interrupt_peer_snapshot(provider, joining, pending, report)
         staged = wait_for_peer_snapshot(joining)
     except (Failure, OSError, serial.SerialException):
         try:
@@ -1225,7 +1227,31 @@ def stage_peer_onboarding(devices, report):
     return pending
 
 
-def run_private_peer_onboarding(devices, report, config):
+def interrupt_peer_snapshot(provider, joining, pending, report):
+    before = pairs(joining.cli("rules status"))["rev"]
+    mode = pairs(joining.cli("rules subnet mode"))
+    fragment = wait_for_peer_snapshot(joining, partial=True)
+    if joining.cli("rules onboarding review") != "Err - peer onboarding transfer pending":
+        raise Failure("R2 did not block policy review during the incomplete transfer.")
+    cancel = "rules onboarding peer cancel"
+    report["cleanup"]["R1 snapshot"] = "clear the outbound snapshot transfer over USB"
+    confirm_sync_command(provider, cancel, "outbound snapshot cancellation")
+    report["cleanup"]["R1 snapshot"] = "outbound transfer cleared"
+    confirm_sync_command(joining, cancel, "incomplete snapshot cancellation")
+    status = pairs(joining.cli("rules onboarding peer"))
+    if (status != {"peer": "idle", "received": "0", "transit": "held"}
+            or pairs(joining.cli("rules onboarding")) != pending
+            or pairs(joining.cli("rules status"))["rev"] != before
+            or pairs(joining.cli("rules subnet mode")) != mode):
+        raise Failure("R2 changed its committed policy or forwarding hold after cancellation.")
+    report["cleanup"]["R2 snapshot"] = "incomplete transfer cleared; held policy unchanged"
+    report["samples"].append({"type": "peer snapshot interrupted", "repeater": "R2",
+                              "received_before_cancel": int(fragment["received"]),
+                              "revision": before, "transit": "held", "review_blocked": True})
+    return pending
+
+
+def run_private_peer_onboarding(devices, report, config, interrupt=False):
     active, slot, read_counters = prepare_private_onboarding(devices, report, config)
     provider, joining = devices["R1"], devices["R2"]
     policy = pairs(provider.cli("rules subnet mode"))
@@ -1259,30 +1285,34 @@ def run_private_peer_onboarding(devices, report, config):
 
     sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
     hold_private_onboarding(joining, report)
-    pending = stage_peer_onboarding(devices, report)
+    pending = stage_peer_onboarding(devices, report, interrupt=interrupt)
     sample_private_mode(devices, slot, "normal", report, held_repeater="R2", read_counters=read_counters)
     commit_reviewed_onboarding(joining, report, pending)
     sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
-    expected = {**active, "R2": {**active["R2"], "source": "peer"}}
+    expected = {**active, "R2": {**active["R2"], "source": pending["source"]}}
     observed = {role: pairs(devices[role].cli("rules onboarding")) for role in REPEATERS}
     report["onboarding_final"] = observed
     if observed != expected:
-        raise Failure("R2 did not finish with active peer-sourced policy.")
+        raise Failure(f"R2 did not finish with active {pending['source']}-sourced policy.")
 
 
-def wait_for_peer_snapshot(joining):
+def wait_for_peer_snapshot(joining, partial=False):
     deadline = time.monotonic() + 51 * 60
     received = None
     while time.monotonic() < deadline:
         status = pairs(joining.cli("rules onboarding peer"))
         state = status.get("peer")
         if state == "staged":
+            if partial:
+                raise Failure("R2 completed the snapshot before the interruption.")
             return status
         if state != "pending" or status.get("transit") != "held":
             raise Failure("R2 did not keep the snapshot transfer pending with transit held.")
         if status.get("received") != received:
             received = status.get("received")
             print(f"R2 received {received} snapshot bytes and is holding transit.", flush=True)
+        if partial and int(received) > 0:
+            return status
         time.sleep(10)
     raise Failure("R2 did not stage the snapshot within the transfer window.")
 
@@ -1512,7 +1542,7 @@ def main():
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
     actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot",
                                             "private-modes", "private-onboarding", "private-peer-onboarding",
-                                            "storage-usb", "identity"))
+                                            "private-peer-interrupted", "storage-usb", "identity"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1601,12 +1631,15 @@ def main():
                     stage = "USB reboot"
                     run_reboot(devices, report, config)
                     report.update(status="PASS", reason="Both repeater identities and saved settings survived USB reboot.")
-                elif args.suite in ("private-onboarding", "private-peer-onboarding"):
+                elif args.suite in ("private-onboarding", "private-peer-onboarding", "private-peer-interrupted"):
                     if not args.isolated_rf:
                         raise Skip("Private onboarding trials require the isolated RF fixture.")
                     stage = "RF"
                     report["isolated_rf"] = True
-                    if args.suite == "private-peer-onboarding":
+                    if args.suite == "private-peer-interrupted":
+                        run_private_peer_onboarding(devices, report, config, interrupt=True)
+                        reason = "R2 held transit through an incomplete snapshot and forwarded after manual recovery."
+                    elif args.suite == "private-peer-onboarding":
                         run_private_peer_onboarding(devices, report, config)
                         reason = "R2 staged the signed peer snapshot while held and forwarded after reviewed activation."
                     else:
