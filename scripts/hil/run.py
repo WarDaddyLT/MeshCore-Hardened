@@ -930,8 +930,10 @@ def repeater_state_after_reboot(device, config, before_uptime):
             # A startup line can briefly precede the real CLI reply on UART.
             time.sleep(1)
         else:
-            if device.key != expected or elapsed >= before_uptime:
-                raise Failure(f"{device.name} did not reboot with its pinned identity.")
+            if elapsed >= before_uptime:
+                raise Failure(f"{device.name} uptime did not reset after the reboot command.")
+            if device.key != expected:
+                raise Failure(f"{device.name} identity changed after reboot.")
             return elapsed, state
     raise Failure(f"{device.name} settings could not be read after reboot.")
 
