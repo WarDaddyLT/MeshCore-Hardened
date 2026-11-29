@@ -1497,7 +1497,7 @@ STOCK_CONTINUITY_DEADLINE_S = 45
 
 
 def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer_check=None, stock_check=False,
-                     prior_key=None):
+                     prior_key=None, probation_hour=None):
     report["pilot_mode"] = mode
     report["pilot_peer_check"] = peer_check
 
@@ -1508,7 +1508,7 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             run_public_pilot_route(devices, report, config, reverse, None)
             report["samples"].append({"type": "fresh authenticated session after both repeaters rebooted"})
             return
-        run_public_pilot_route(devices, report, config, reverse, peer_check, stock_check, prior_key)
+        run_public_pilot_route(devices, report, config, reverse, peer_check, stock_check, prior_key, probation_hour)
         if peer_check:
             if peer_check in ("revoke", "reboot"):
                 # Give the configured minute-based rate budgets a full window
@@ -1585,7 +1585,8 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             raise Failure("Temporary pilot policy cleanup failed. See report cleanup.")
 
 
-def run_public_pilot_route(devices, report, config, reverse, peer_check, stock_check=False, prior_key=None):
+def run_public_pilot_route(devices, report, config, reverse, peer_check, stock_check=False, prior_key=None,
+                           probation_hour=None):
     report["quiet_fixture"] = quiet_fixture(devices, config)
     origin, target = (devices[role] for role in (("R2", "R1") if reverse else REPEATERS))
     admin = devices["ADMIN"]
@@ -1673,6 +1674,8 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, stock_c
                                   origin.name: sent, target.name: received})
         if prior_key:
             start_pilot_probation(origin, target, admin, prior_key, config, report, counter, send, wait_until, stats)
+        if probation_hour is not None:
+            sample_pilot_probation(origin, target, admin, probation_hour, config, report, counter, send, wait_until, stats)
         if peer_check in ("revoke", "reboot"):
             restart_commands = (f"pilot scope {active_scope}", f"pilot author {author}",
                                 f"pilot peer {origin.key}") if peer_check == "reboot" else ()
@@ -1848,6 +1851,51 @@ def start_pilot_probation(origin, peer, admin, prior_key, config, report, counte
             raise Failure("C7 could not confirm temporary policy cleanup.")
 
 
+def sample_pilot_probation(origin, target, admin, hour, config, report, counter, send, wait_until, stats):
+    def read(command):
+        return read_pinned_repeater(origin, config, report, lambda node: node.cli(command))
+
+    candidate = pairs(read(f"rules device client {admin.key}"))
+    probation = pairs(read("pilot probation"))
+    remaining = int(probation.get("remaining-seconds", -1))
+    expected_remaining = (72 - hour) * 3600
+    if candidate.get("trust") != "unknown" or not max(0, expected_remaining - 300) <= remaining <= expected_remaining:
+        raise Skip(f"C7 hour {hour} requires an unlisted replacement within its physical checkpoint window.")
+    starting = pairs(read("rules subnet mode"))
+    label = f"{origin.name} C7 checkpoint mode"
+    report["cleanup"][label] = "restore starting mode"
+    try:
+        if read("rules mode protected") != "OK" or pairs(read("rules subnet mode")).get("effective") != "protected":
+            raise Failure(f"{origin.name} did not enter Protected for the C7 checkpoint.")
+        if read("pilot probation on") != "OK":
+            raise Failure(f"{origin.name} refused the local probation approval.")
+        before = stats(origin), stats(target)
+        for index in range(1, 7):
+            send(counter + index)
+            wait_until(lambda: pairs(read("pilot probation")).get("observed") == str(counter + index),
+                       f"authenticated probation sample {index}")
+            if index < 6:
+                time.sleep(6)
+        expected = hour // 12
+        wait_until(lambda: int(stats(target)["handoff"]) >= int(before[1]["handoff"]) + expected,
+                   f"all {expected} permitted checkpoint handoffs to arrive")
+        # The observation of the last authenticated frame proves no further
+        # frames are pending admission. Confirm the final two counters agree.
+        after = stats(origin), stats(target)
+        queued = int(after[0]["queued"]) - int(before[0]["queued"])
+        handoff = int(after[1]["handoff"]) - int(before[1]["handoff"])
+        report["samples"].append({"type": "physical probation checkpoint", "hour": hour,
+                                  "remaining_seconds_before": remaining, "offered": 6,
+                                  "queued": queued, "handoff_received": handoff})
+        if queued != expected or handoff != expected:
+            raise Failure(f"C7 hour {hour} forwarded {handoff} of six candidates; expected {expected}.")
+    finally:
+        read(f'rules mode {starting["local"]}')
+        if pairs(read("rules subnet mode")) != starting:
+            raise Failure("C7 checkpoint could not restore the starting mode.")
+        report["cleanup"][label] = "restored"
+
+
 def check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats,
                                 restart_commands):
     def read(command):
@@ -2003,6 +2051,8 @@ def main():
                         help="Measure authorized pilot delivery during bounded stock private text.")
     parser.add_argument("--pilot-prior-key-config", type=Path,
                         help="Start physical C7 using the previous bench ADMIN credential from this fixture.")
+    parser.add_argument("--pilot-probation-hour", type=int, choices=(24, 48, 72),
+                        help="Measure the named elapsed checkpoint on the physical probation record.")
     parser.add_argument("--baseline", action="store_true",
                         help="Select the SaveMeshcore firmware profile for preflight or quiet measurement.")
     parser.add_argument("--baseline-report", type=Path, help="Use a prior SaveMeshcore quiet JSON report.")
@@ -2012,12 +2062,14 @@ def main():
                         help="Confirm legal settings and RF isolation and authorize temporary local bench settings.")
     args = parser.parse_args()
     if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check
-            or args.pilot_stock_check or args.pilot_prior_key_config) and args.suite != "public-pilot":
+            or args.pilot_stock_check or args.pilot_prior_key_config or args.pilot_probation_hour) and args.suite != "public-pilot":
         parser.error("Pilot options require --suite public-pilot")
     if args.pilot_stock_check and args.pilot_peer_check:
         parser.error("Use a separate run for stock continuity and peer policy cases")
-    if args.pilot_prior_key_config and (args.pilot_mode != "normal" or args.pilot_stock_check or args.pilot_peer_check):
-        parser.error("Use a separate Normal-start run to initialize probation")
+    if (args.pilot_prior_key_config or args.pilot_probation_hour) and (
+            args.pilot_mode != "normal" or args.pilot_stock_check or args.pilot_peer_check
+            or (args.pilot_prior_key_config and args.pilot_probation_hour)):
+        parser.error("Use a separate Normal-start run for probation initialization or each checkpoint")
     if args.check_quiet_config and not args.preflight:
         parser.error("--check-quiet-config requires --preflight")
     if args.baseline and not (args.preflight or args.suite in ("quiet", "quiet-probe")):
@@ -2120,10 +2172,12 @@ def main():
                             raise Skip("The earlier bench fixture must contain the pinned prior ADMIN key.")
                     run_public_pilot(devices, report, config, reverse=args.pilot_reverse, mode=args.pilot_mode,
                                      peer_check=args.pilot_peer_check, stock_check=args.pilot_stock_check,
-                                     prior_key=prior_key)
+                                     prior_key=prior_key, probation_hour=args.pilot_probation_hour)
                     route = " → ".join(report["pilot_route"])
                     if prior_key:
                         reason = "Physical C7 first observation and reboot passed. Elapsed checkpoints remain pending."
+                    elif args.pilot_probation_hour:
+                        reason = f"Physical C7 hour {args.pilot_probation_hour} forwarding allowance passed."
                     elif args.pilot_stock_check:
                         reason = f"Authenticated forwarding continued during bounded stock traffic on {route}."
                     elif args.pilot_peer_check:

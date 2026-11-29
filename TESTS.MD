@@ -79,7 +79,8 @@ Use the [bench runner and report guide](scripts/hil/README.md). The existing `pu
 | R6 and R8 in all three modes | **PASS** on repeater firmware `cd9c629`. After the RAK committed the ThinkNode deny, the ThinkNode queued a fresh handoff and the RAK refused it without advancing its accepted counter. After removing the temporary rule, a fresh trusted session and handoff passed. |
 | R7 in all three modes | **PASS** on repeater firmware `cd9c629`. After reboot, the RAK read back the existing ThinkNode deny and refused a fresh directed handoff in each mode. A trusted handoff passed after cleanup. |
 | Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
-| C2, C3, C7, C8, and R3 | **Pending matrix evidence.** C3 additionally requires two pilot-capable companions on the bench. |
+| C7 first observation and reboot | **PASS on repeater pilot `0879386`.** The new key forwarded in Normal, was refused without approval in Protected and Locked, and started Protected probation with zero forwarding allowance after explicit approval. The entry survived the RAK reboot. Run evidence started at 2026-11-29 22:59:30 UTC. The 24-, 48-, and 72-hour physical samples remain pending. |
+| C2, C3, C8, and R3 | **Pending in this branch's recorded snapshot.** C3 requires two pilot-capable companions on the bench. |
 | Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
 
 The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.
