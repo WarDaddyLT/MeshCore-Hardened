@@ -1511,11 +1511,28 @@ def run_public_pilot(devices, report, config):
         wait_until(lambda: all(stats(node)["session"] == "1" for node in (r1, r2)), "both authenticated peers")
         report["samples"].append({"type": "directed peer setup", "R1": "authenticated", "R2": "authenticated"})
 
+        def pin_sender():
+            admin.usb.close()
+            admin.buffer.clear()
+            try:
+                admin.usb.port = select_ports(config)["ADMIN"]
+                admin.usb.open()
+                admin.identify()
+            except (Skip, Failure, OSError, serial.SerialException):
+                return False
+            if admin.key != config["roles"]["ADMIN"]["public_key"].lower():
+                raise Failure("ADMIN returned with a different identity before sending.")
+            return True
+
+        wait_until(pin_sender, "the pinned ADMIN USB connection", timeout=18)
         counter = int(time.time())
         payload = (bytes((0xf0, config["bench_channel_slots"]["ADMIN"]))
                    + bytes.fromhex(active_scope + r1.key) + reference
                    + struct.pack("<I", counter) + b"HIL authenticated pilot")
-        admin.request(payload, 0)
+        try:
+            admin.request(payload, 0)
+        except serial.SerialException as error:
+            raise Failure(f"ADMIN USB failed while submitting the pilot message: {error}") from error
         wait_until(lambda: stats(r2)["last"] == str(counter), "the R2 authenticated receipt")
         origin, target = stats(r1), stats(r2)
         if (origin["last"] != str(counter) or origin["ingress"] != "1" or origin["queued"] != "1"
@@ -1526,7 +1543,8 @@ def run_public_pilot(devices, report, config):
     finally:
         for node in touched:
             try:
-                if node.cli("pilot stop") != "OK":
+                reply = read_pinned_repeater(node, config, report, lambda entry: entry.cli("pilot stop"))
+                if reply != "OK":
                     raise Failure("pilot stop rejected")
                 report["cleanup"][node.name] = "pilot stopped"
             except (Failure, OSError, serial.SerialException):
