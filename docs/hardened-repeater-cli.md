@@ -141,7 +141,24 @@ neighbours reset
 
 Use the same 16-byte secret in the stock app's private channel. The repeater rejects the built-in Public key during setup. A previously saved Public key is reported as `channel=blocked` and cannot send notices. Configure and reset from USB. A verified zero-hop radio advertisement can queue a notice for a repeater or for a client enrolled with an allow rule. The table holds up to 32 identities per boot or deliberate reset. It sends at most one notice every five minutes. With a default transport region, notices use that region. Otherwise they are zero-hop. A signed advert authenticates its contents. MeshCore hop metadata describes the received route and cannot prove physical proximity against an RF replay.
 
+## First Alpha manual policy
+
+Keep a text copy of the intended CLI commands. Apply it line by line on each intended repeater over the authorized admin CLI and check each reply before continuing. Use USB for initial management access and when assigning a new subnet. For a joining repeater, complete the reviewed activation below after entering and checking the policy.
+
+For example, after replacing the placeholder with the full public key, apply the following on each repeater that should enforce these settings.
+
+```text
+rules mode normal
+filter data on
+rules traffic category group-text limit 30
+rules add deny client <full-public-key> local
+```
+
+Verify each device with `rules status`, `filter`, the specific `rules traffic` query, and `rules list`. A local rule gets its own ID on each repeater. Record each ID for later removal. Check for existing rules before reapplying a command list. Use `rules delete <id>` on each repeater to remove an old local rule. If the repeater already has a signed subnet mode from a development setup, check its effective mode with `rules subnet mode`.
+
 ## Shared policy
+
+Automatic policy sync and peer snapshot onboarding are post-Alpha. The [manual onboarding](#manual-onboarding) steps below apply to First Alpha.
 
 ```text
 rules domain <domain>

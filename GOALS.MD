@@ -10,7 +10,9 @@ People use MeshCore to communicate. A legitimate user should still be able to se
 2. **Keep legitimate users communicating during abuse and retaliation.** Contain harmful traffic near where it enters and preserve service for legitimate traffic. If interference prevents reception in one area, keep the rest of the managed network operating.
 3. **Keep legitimate messaging available in Protected and Locked subnets.** Give managed repeaters and receiving clients a way to verify the original author of each protected message. Apply device bans, probation, allowlists, and fair-use limits to verified credentials so permitted users can continue messaging during an incident.
 
-The managed network consists of the repeaters running Hardened. It may be the entire forwarding network or a segment of a wider MeshCore mesh. The stock-client Alpha preserves the stock MeshCore app and companion firmware for ordinary users in Normal. Administrators may flash dedicated companion firmware for management. A separate, post-Alpha authenticated messaging milestone adds companion firmware capable of sending and verifying protected messages. The repeaters enforce policy even when no administrator is online.
+The managed network consists of the repeaters running Hardened. It may be the entire forwarding network or a segment of a wider MeshCore mesh. First Alpha preserves the stock MeshCore app and companion firmware for ordinary traffic in Normal. It also includes a single-frame authenticated Public group-text pilot that uses updated companion firmware and managed repeaters. Administrators may flash dedicated companion firmware for management. The repeaters enforce policy even when no administrator is online.
+
+First Alpha operators enter and verify local policy, enrolled client keys, and trusted repeater peers on each managed repeater through the authorized admin CLI. Automatic policy propagation and onboarding from a peer are post-Alpha milestones.
 
 ## Threats and remedies
 
@@ -49,7 +51,7 @@ The forwarding allowance, or karma, grows linearly with time since the first fre
 
 Keep both per-device limits and a shared limit for all probationary devices. A ban takes precedence over the allowance, and a replacement key earns nothing from the old one. Preserve enough state across reboots to enforce probation. An unreliable clock must never shorten it.
 
-Stock legacy group traffic carries no sender identity a transit repeater can verify. Protected and Locked modes therefore drop those packets even when an approved stock client sent them. Normal mode preserves stock group messaging with packet and category controls. In the authenticated messaging milestone, compliant clients supply the proof required for per-device decisions in strict modes. Eligible new credentials follow the 72-hour probation in Protected. Credential replacement is subject to administrative enrollment and cannot inherit a banned credential’s access. Hardened controls its own forwarding and services. Local RF saturation can still prevent reception.
+Stock legacy group traffic carries no sender identity a transit repeater can verify. Protected and Locked modes therefore drop those packets even when an approved stock client sent them. Normal preserves stock group messaging with packet and category controls. In the First Alpha Public pilot, capable clients supply the proof required for per-device decisions in strict modes. Eligible new credentials follow the 72-hour probation in Protected. Replacement keys require separate approval and start with their own trust state. Hardened controls its own forwarding and services. Local RF saturation can still prevent reception.
 
 ### Subnet mode policy
 
@@ -67,9 +69,9 @@ Make applied mode and revision available through authenticated, on-demand peer s
 
 ### Authenticated messaging
 
-Start with single-frame private group messaging. Bind the message to its enrolled author, intended scope and audience, type, and freshness. Managed repeaters and receiving clients independently verify the author’s proof. Authenticate the repeater link separately and retain the original proof across hops. Apply current authorization, revocation, and forwarding limits independently of verification. A revoked credential stops participating where the relevant revocation is in force.
+Start with single-frame authenticated Public group text in First Alpha. Bind the message to its enrolled author, channel and scope, type, and freshness. Managed repeaters and capable receiving clients independently verify the author’s proof. Authenticate each directed repeater handoff separately and retain the original proof across managed hops. Each repeater applies locally committed authorization, revocation, and forwarding limits. A revoked credential stops participating where the operator has applied the revocation.
 
-Specify the trust and authorization rules for direct client delivery separately. Cover reboot, disconnected repeaters, and stale policy before relying on network-wide enforcement. Preserve stock interoperability in Normal. Define the required authentication for each other packet category before enabling it in the authenticated profile. See the [authenticated messaging implementation plan](docs/authenticated-messaging-plan.md).
+Design authenticated private group messaging, direct client delivery, and additional packet categories separately. Cover reboot, disconnected repeaters, and stale local policy before relying on enforcement across a segment. Preserve stock interoperability in Normal. See the [authenticated messaging implementation plan](docs/authenticated-messaging-plan.md).
 
 ## General hardening
 
