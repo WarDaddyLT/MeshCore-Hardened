@@ -1179,7 +1179,7 @@ def test_peer_onboarding(devices, report):
     activate_onboarding(devices, report, stage_peer_onboarding(devices, report))
 
 
-def stage_peer_onboarding(devices, report, interrupt=False):
+def stage_peer_onboarding(devices, report, *, interrupt=False, config=None):
     pending = onboarding_fixture(devices)
     provider, joining = devices["R1"], devices["R2"]
     if pairs(joining.cli("rules onboarding peer")).get("peer") != "idle":
@@ -1201,7 +1201,7 @@ def stage_peer_onboarding(devices, report, interrupt=False):
         if joining.cli(f"rules onboarding peer fetch {provider.key}") != "OK - policy snapshot request queued":
             raise Failure("R2 did not accept a snapshot request from the approved R1 provider.")
         if interrupt:
-            return interrupt_peer_snapshot(provider, joining, pending, report)
+            return interrupt_peer_snapshot(provider, joining, pending, report, config)
         staged = wait_for_peer_snapshot(joining)
     except (Failure, OSError, serial.SerialException):
         try:
@@ -1227,7 +1227,7 @@ def stage_peer_onboarding(devices, report, interrupt=False):
     return pending
 
 
-def interrupt_peer_snapshot(provider, joining, pending, report):
+def interrupt_peer_snapshot(provider, joining, pending, report, config):
     before = pairs(joining.cli("rules status"))["rev"]
     mode = pairs(joining.cli("rules subnet mode"))
     fragment = wait_for_peer_snapshot(joining, partial=True)
@@ -1235,7 +1235,18 @@ def interrupt_peer_snapshot(provider, joining, pending, report):
         raise Failure("R2 did not block policy review during the incomplete transfer.")
     cancel = "rules onboarding peer cancel"
     report["cleanup"]["R1 snapshot"] = "clear the outbound snapshot transfer over USB"
-    confirm_sync_command(provider, cancel, "outbound snapshot cancellation")
+    def read_transfer(device):
+        return pairs(device.cli("rules onboarding peer"))
+
+    if read_pinned_repeater(provider, config, report, read_transfer).get("peer") != "pending":
+        raise Failure("R1 no longer had an outbound transfer to cancel.")
+    try:
+        confirm_sync_command(provider, cancel, "outbound snapshot cancellation")
+    except serial.SerialException:
+        # Read back an ambiguous cancellation without replaying the command.
+        pass
+    if read_pinned_repeater(provider, config, report, read_transfer).get("peer") != "idle":
+        raise Failure("R1 did not confirm that its outbound snapshot cleared.")
     report["cleanup"]["R1 snapshot"] = "outbound transfer cleared"
     confirm_sync_command(joining, cancel, "incomplete snapshot cancellation")
     status = pairs(joining.cli("rules onboarding peer"))
@@ -1285,7 +1296,7 @@ def run_private_peer_onboarding(devices, report, config, interrupt=False):
 
     sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
     hold_private_onboarding(joining, report)
-    pending = stage_peer_onboarding(devices, report, interrupt=interrupt)
+    pending = stage_peer_onboarding(devices, report, interrupt=interrupt, config=config)
     sample_private_mode(devices, slot, "normal", report, held_repeater="R2", read_counters=read_counters)
     commit_reviewed_onboarding(joining, report, pending)
     sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
