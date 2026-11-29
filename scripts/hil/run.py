@@ -1495,9 +1495,10 @@ REMAINING = ("remaining ACL cases", "complete filter regression", "physical part
 FLOOD_ADVERT_SUITES = {"actor", "filtering", "security", "shared", "onboarding-manual", "onboarding-peer"}
 
 
-def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer_check=None):
+def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer_check=None, mixed=False):
     report["pilot_mode"] = mode
     report["pilot_peer_check"] = peer_check
+    authorize_target = None
 
     def exercise():
         if peer_check == "restart":
@@ -1506,7 +1507,7 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             run_public_pilot_route(devices, report, config, reverse, None)
             report["samples"].append({"type": "fresh authenticated session after both repeaters rebooted"})
             return
-        run_public_pilot_route(devices, report, config, reverse, peer_check)
+        run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target)
         if peer_check:
             if peer_check in ("revoke", "reboot"):
                 # Give the configured minute-based rate budgets a full window
@@ -1526,37 +1527,52 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
         return pairs(read(node, "rules subnet mode"))
 
     repeaters = tuple(devices[role] for role in REPEATERS)
+    origin, target = repeaters[::-1] if reverse else repeaters
     starting = {node.name: mode_state(node) for node in repeaters}
     touched = []
     added = []
+
+    def grant(node, subject, key):
+        trust = pairs(read(node, f"rules device {subject} {key}")).get("trust")
+        if trust == "allowed":
+            return
+        if trust != "unknown":
+            raise Skip(f"{node.name} has incompatible {subject} policy for this positive case.")
+        revision = int(pairs(read(node, "rules status"))["rev"])
+        label = f"{node.name} pilot {subject} allow"
+        report["cleanup"][label] = "inspect rules list for temporary allow"
+        try:
+            reply = node.cli(f"rules add allow {subject} {key} local")
+        except (Failure, OSError, serial.SerialException):
+            reply = ""
+        match = RULE.fullmatch(reply)
+        rule_id = match[1] if match else read_pinned_repeater(
+            node, config, report,
+            lambda entry: find_unacknowledged_rule(entry, "allow", key, revision, expected_subject=subject))
+        if not rule_id:
+            report["cleanup"].pop(label)
+            raise Failure(f"{node.name} did not create the temporary {subject} allow.")
+        added.append((node, rule_id, label))
+        report["temporary_rules"][label] = rule_id
+
+    author = devices["ADMIN"].key
+    if mixed:
+        if pairs(read(target, f"rules device client {author}")).get("trust") != "unknown":
+            raise Skip(f"{target.name} needs an unlisted author for the mixed-mode comparison.")
+
+        def authorize_target():
+            grant(target, "client", author)
+
     try:
-        for node, peer in (repeaters, repeaters[::-1]):
-            grants = [("client", devices["ADMIN"].key)]
+        if mixed:
             if mode == "locked":
-                grants.append(("repeater", peer.key))
-            for subject, key in grants:
-                trust = pairs(read(node, f"rules device {subject} {key}")).get("trust")
-                if trust == "allowed":
-                    continue
-                if trust != "unknown":
-                    raise Skip(f"{node.name} has incompatible {subject} policy for this positive case.")
-                revision = int(pairs(read(node, "rules status"))["rev"])
-                label = f"{node.name} pilot {subject} allow"
-                report["cleanup"][label] = "inspect rules list for temporary allow"
-                try:
-                    reply = node.cli(f"rules add allow {subject} {key} local")
-                except (Failure, OSError, serial.SerialException):
-                    reply = ""
-                match = RULE.fullmatch(reply)
-                rule_id = match[1] if match else read_pinned_repeater(
-                    node, config, report,
-                    lambda entry: find_unacknowledged_rule(entry, "allow", key, revision, expected_subject=subject))
-                if not rule_id:
-                    report["cleanup"].pop(label)
-                    raise Failure(f"{node.name} did not create the temporary {subject} allow.")
-                added.append((node, rule_id, label))
-                report["temporary_rules"][label] = rule_id
-        for node in repeaters:
+                grant(target, "repeater", origin.key)
+        else:
+            for node, peer in (repeaters, repeaters[::-1]):
+                grant(node, "client", author)
+                if mode == "locked":
+                    grant(node, "repeater", peer.key)
+        for node in ((target,) if mixed else repeaters):
             touched.append(node)
             report["cleanup"][f"{node.name} pilot mode"] = "restore original mode"
             if node.cli(f"rules mode {mode}") != "OK" or mode_state(node).get("effective") != mode:
@@ -1583,7 +1599,7 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             raise Failure("Temporary pilot policy cleanup failed. See report cleanup.")
 
 
-def run_public_pilot_route(devices, report, config, reverse, peer_check):
+def run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target=None):
     report["quiet_fixture"] = quiet_fixture(devices, config)
     origin, target = (devices[role] for role in (("R2", "R1") if reverse else REPEATERS))
     admin = devices["ADMIN"]
@@ -1650,6 +1666,14 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check):
                 raise Failure(f"ADMIN USB failed while submitting the pilot message: {error}") from error
 
         counter = int(time.time())
+        ingress_count = 1
+        if authorize_target:
+            check_mixed_policy_refusal(origin, target, report, config, counter, send, wait_until, stats)
+            authorize_target()
+            # Keep the existing session and let the normal forwarding budgets refresh.
+            time.sleep(60)
+            counter += 1
+            ingress_count += 1
         send(counter)
         try:
             wait_until(lambda: stats(target)["last"] == str(counter), f"the {target.name} authenticated receipt")
@@ -1658,7 +1682,8 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check):
                                       target.name: stats(target)})
             raise
         sent, received = stats(origin), stats(target)
-        if (sent["last"] != str(counter) or sent["ingress"] != "1" or sent["queued"] != "1"
+        if (sent["last"] != str(counter) or int(sent["ingress"]) != ingress_count
+                or int(sent["queued"]) != ingress_count
                 or sent["handoff"] != "0" or received["ingress"] != "0" or received["handoff"] != "1"):
             raise Failure("The repeaters did not confirm distinct client ingress and directed handoff.")
         report["samples"].append({"type": "authenticated client ingress and directed handoff",
@@ -1679,6 +1704,26 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check):
                 report["cleanup"][node.name] = "pilot stop unconfirmed"
         if any(report["cleanup"][node.name] != "pilot stopped" for node in touched):
             raise Failure("The pilot cleanup could not be confirmed.")
+
+
+def check_mixed_policy_refusal(origin, target, report, config, counter, send, wait_until, stats):
+    def radio(node):
+        return read_pinned_repeater(node, config, report, lambda entry: json.loads(entry.cli("stats-packets")))
+
+    origin_before, target_before = radio(origin), radio(target)
+    send(counter)
+    wait_until(lambda: radio(origin)["direct_tx"] == origin_before["direct_tx"] + 1,
+               f"{origin.name} to transmit the signed handoff")
+    wait_until(lambda: radio(target)["direct_rx"] >= target_before["direct_rx"] + 2,
+               f"{target.name} to observe the client frame and directed repeater handoff")
+    sent, received = stats(origin), stats(target)
+    if (sent["queued"] != "1" or sent["last"] != str(counter)
+            or received["session"] != "1" or received["handoff"] != "0" or received["last"] != "0"):
+        raise Failure("The target did not refuse the directed handoff under its independent local mode.")
+    report["samples"].append({"type": "strict local mode refused an unlisted author",
+                              "mode": report["pilot_mode"], "sender_direct_tx": radio(origin)["direct_tx"] - origin_before["direct_tx"],
+                              "target_direct_rx": radio(target)["direct_rx"] - target_before["direct_rx"],
+                              origin.name: sent, target.name: received})
 
 
 def check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats,
@@ -1832,6 +1877,8 @@ def main():
                         help="Run the public pilot with temporary local policy for this mode.")
     parser.add_argument("--pilot-peer-check", choices=("unknown", "revoke", "reboot", "restart"),
                         help="Check an unknown peer, active revocation, deny persistence, or clean restart recovery.")
+    parser.add_argument("--pilot-mixed-mode", action="store_true",
+                        help="Keep the origin Normal and apply the selected strict mode at the target.")
     parser.add_argument("--baseline", action="store_true",
                         help="Select the SaveMeshcore firmware profile for preflight or quiet measurement.")
     parser.add_argument("--baseline-report", type=Path, help="Use a prior SaveMeshcore quiet JSON report.")
@@ -1840,8 +1887,11 @@ def main():
     parser.add_argument("--isolated-rf", action="store_true",
                         help="Confirm legal settings and RF isolation and authorize temporary local bench settings.")
     args = parser.parse_args()
-    if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check) and args.suite != "public-pilot":
+    if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check
+            or args.pilot_mixed_mode) and args.suite != "public-pilot":
         parser.error("Pilot options require --suite public-pilot")
+    if args.pilot_mixed_mode and (args.pilot_mode == "normal" or args.pilot_peer_check):
+        parser.error("--pilot-mixed-mode requires Protected or Locked and a separate run from peer checks")
     if args.check_quiet_config and not args.preflight:
         parser.error("--check-quiet-config requires --preflight")
     if args.baseline and not (args.preflight or args.suite in ("quiet", "quiet-probe")):
@@ -1937,7 +1987,7 @@ def main():
                     stage = "RF"
                     report["isolated_rf"] = True
                     run_public_pilot(devices, report, config, reverse=args.pilot_reverse, mode=args.pilot_mode,
-                                     peer_check=args.pilot_peer_check)
+                                     peer_check=args.pilot_peer_check, mixed=args.pilot_mixed_mode)
                     route = " → ".join(report["pilot_route"])
                     if args.pilot_peer_check:
                         reason = f"Peer policy check and restored authenticated handoff passed on {route}."
