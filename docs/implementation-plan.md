@@ -26,7 +26,7 @@ Build and flash development firmware as each feature lands. Formal native and fo
 | Verified onboarding activation | IN PROGRESS (RF validation pending) | Both paths use revision-bound review and durable activation. Peer-supplied provenance survives reboot and its authority is checked again before forwarding opens. |
 | Optional room identity | VERIFIED (build) | Separate persistent room identity, signed contact export, and a read-only room adapter. It defaults off pending stock Android validation. |
 | RAK3401 development flash | VERIFIED | USB DFU completed. The repeater returned in application mode and responded to `rules status` with revision 0, open mode, and capacity for 24 records. |
-| Formal validation and release | TODO | Validate native behavior, the four-device RF matrix, and stock Android interoperability in the formal validation phase. |
+| Formal validation and release | IN PROGRESS | Host tests and initial four-device cases passed. The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) tracks the remaining exact-image RF matrix and stock Android checks. |
 
 Run the host regression suite from the repository root.
 
@@ -48,29 +48,32 @@ The T-Echo Lite Kit accepted official firmware updates over DFU but did not answ
 
 ## First-alpha bench builds
 
-The SaveMeshcore builds use the [pinned source snapshot](source-baseline.md) from import commit `0bf5d85388fb98bd0b392301776786b56c31079b`. The Hardened bench images use commit `dc484101231878845eed0806d668f47c96b8c703`. The source changes between that commit and the merged peer-onboarding test affect test tooling only.
+The SaveMeshcore builds use the [pinned source snapshot](source-baseline.md) from import commit `0bf5d85388fb98bd0b392301776786b56c31079b`. The installed Hardened pair uses build commit `352c496d096d870a3283dc0b0eb9dabf84cc7c42`, whose source tree was merged in the [RAK policy storage repair](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/104).
 
 Run `pio run -e RAK_3401_repeater -e ThinkNode_M5_Repeater` from each source tree. The RAK 1W artifact is the RAK3401 DFU application ZIP. The ThinkNode M5 artifact is the ESP32-S3 application binary.
 
 | Bench role and PlatformIO target | Build | Static RAM used | Application flash used |
 | --- | --- | ---: | ---: |
 | R1 RAK 1W, `RAK_3401_repeater` | SaveMeshcore | 35,652 / 235,520 bytes | 413,232 / 815,104 bytes |
-| R1 RAK 1W, `RAK_3401_repeater` | Hardened | 66,636 / 235,520 bytes | 493,312 / 815,104 bytes |
+| R1 RAK 1W, `RAK_3401_repeater` | Hardened | 66,644 / 235,520 bytes | 494,656 / 815,104 bytes |
 | R2 ThinkNode M5, `ThinkNode_M5_Repeater` | SaveMeshcore | 63,672 / 524,288 bytes | 1,132,821 / 1,310,720 bytes |
-| R2 ThinkNode M5, `ThinkNode_M5_Repeater` | Hardened | 94,584 / 524,288 bytes | 1,190,277 / 1,310,720 bytes |
+| R2 ThinkNode M5, `ThinkNode_M5_Repeater` | Hardened | 94,584 / 524,288 bytes | 1,190,273 / 1,310,720 bytes |
 
-PlatformIO reports 80,080 additional flash bytes and 30,984 additional static RAM bytes on the RAK 1W, and 57,456 additional flash bytes and 30,912 additional static RAM bytes on the ThinkNode M5. The RAM figures are linker estimates. Runtime headroom, forwarding CPU cost and airtime, clean installs, upgrades, and rollback remain pending on the four-device bench.
+PlatformIO reports 81,424 additional flash bytes and 30,992 additional static RAM bytes on the RAK 1W, and 57,452 additional flash bytes and 30,912 additional static RAM bytes on the ThinkNode M5. The RAM figures are linker estimates. Runtime headroom, forwarding CPU cost, and airtime under controlled load remain pending. The earlier [RAK rollback](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/98) and [ThinkNode rollback](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/99) runs used the previous Hardened build.
 
 | Build and artifact | SHA-256 for the bench copy |
 | --- | --- |
 | SaveMeshcore R1 `firmware.zip` | `fddb0069f3b76d391a923252d6072c3df803493ec835dd1769ab349fa5119a46` |
 | SaveMeshcore R2 `firmware.bin` | `359bb8766f106ee8a37e9c9b46f12cbe778440bb04b6c3a142af0ca05c323b49` |
-| Hardened R1 `firmware.zip` | `4730e2b642e49606aa9b33b0062b3331b86af23245d886b23dc20e2de78c595d` |
-| Hardened R2 `firmware.bin` | `a2b1508b8c675256b137b13506e52a3ba969aef46bae993ef9f94582ab7fb0fc` |
+| Hardened R1 `firmware.zip` | `8ee043b0275993396bbf008670fd7044c7c5b200a5f8ab26135deae52fc72d53` |
+| Hardened R2 `firmware.bin` | `f3e75f079c1720e45b90124a0bb2fc98d73e9149f6d1441ab362ea5c706e1edb` |
 | Wio Tracker L1 Pro e-ink USB ADMIN bench `firmware.zip` | `51d8fcd159b013d7ad1d7e6400e82b1c28dcc5170c8288bab1c4dbed8a0c74e3` |
-| T-Echo Lite Kit stock USB ACTOR v1.17.1 DFU ZIP | `10a103acc7af77664473876e5a082390c5ff87af0e1066c7e55d727eed32d099` |
 
-These checksums identify the local artifacts. Record the exact artifacts installed on each device in the [four-device bench configuration](../scripts/hil/README.md) and confirm the resulting identity and firmware over USB. The e-ink ADMIN image has built successfully and still needs installation and USB confirmation. Stock Android interoperability and the physical bad-actor scenarios are release gates.
+The e-ink ADMIN bench application and the stock Wio Tracker L1 OLED ACTOR both passed USB preflight. The ACTOR reported vendor firmware `G0.1.5S2.3.0M1.18.0`; its installed image hash is unverified. Record installed artifact provenance using the [four-device bench configuration](../scripts/hil/README.md).
+
+The RAK passed clean-slate commissioning after a USB filesystem reset. It generated a fresh identity and retained the restored ACL, signed Normal policy, and private bench scope after reboot. The [storage issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/103) records the durable write on both populated and fresh storage.
+
+In four-device run `9abdc45866794369a0edef269d2833a2`, both installed Hardened repeaters forwarded the test group's text in Normal, recorded policy drops with zero retransmits in Protected and Locked, and resumed forwarding after restoring Normal. The [runner fix and report checksum](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/105) document recovery of two RAK USB read interruptions on that run. The [quiet routed comparison](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/72), attributable bad-actor tests on these images, and stock Android interoperability remain release gates.
 
 ## Forwarding and identity audit
 
