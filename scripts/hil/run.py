@@ -638,7 +638,9 @@ def quiet_fixture(devices, config):
         if (device.cli("region list allowed") != scope or device.cli("region get *") != "*"
                 or device.cli("get repeat") != "> on"):
             raise Skip(f"{role} must repeat only the configured bench flood scope.")
-        if not device.details.get("configured_firmware_sha256") or not device.details.get("configured_firmware_git_sha"):
+        image = config["roles"][role]
+        if (not re.fullmatch(r"[0-9a-fA-F]{64}", image.get("firmware_sha256", ""))
+                or not re.fullmatch(r"[0-9a-fA-F]{40}", image.get("firmware_git_sha", ""))):
             raise Skip(f"Record the installed {role} image hash and source commit in the local config.")
     channel_id = sha256(b"meshcore-hil-quiet-private:" + keys.pop()).hexdigest()[:16]
     return {"scope": scope, "private_channel_fingerprint": channel_id}
@@ -1484,8 +1486,18 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
     report["pilot_peer_check"] = peer_check
 
     def exercise():
+        if peer_check == "restart":
+            run_public_pilot_route(devices, report, config, reverse, None)
+            run_reboot(devices, report, config)
+            run_public_pilot_route(devices, report, config, reverse, None)
+            report["samples"].append({"type": "fresh authenticated session after both repeaters rebooted"})
+            return
         run_public_pilot_route(devices, report, config, reverse, peer_check)
         if peer_check:
+            if peer_check in ("revoke", "reboot"):
+                # Give the configured minute-based rate budgets a full window
+                # before evaluating policy recovery on a freshly signed frame.
+                time.sleep(60)
             run_public_pilot_route(devices, report, config, reverse, None)
             report["samples"].append({"type": "trusted handoff after restoring peer policy"})
 
@@ -1625,15 +1637,23 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check):
 
         counter = int(time.time())
         send(counter)
-        wait_until(lambda: stats(target)["last"] == str(counter), f"the {target.name} authenticated receipt")
+        try:
+            wait_until(lambda: stats(target)["last"] == str(counter), f"the {target.name} authenticated receipt")
+        except Failure:
+            report["samples"].append({"type": "pilot receipt timeout", origin.name: stats(origin),
+                                      target.name: stats(target)})
+            raise
         sent, received = stats(origin), stats(target)
         if (sent["last"] != str(counter) or sent["ingress"] != "1" or sent["queued"] != "1"
                 or sent["handoff"] != "0" or received["ingress"] != "0" or received["handoff"] != "1"):
             raise Failure("The repeaters did not confirm distinct client ingress and directed handoff.")
         report["samples"].append({"type": "authenticated client ingress and directed handoff",
                                   origin.name: sent, target.name: received})
-        if peer_check == "revoke":
-            check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats)
+        if peer_check in ("revoke", "reboot"):
+            restart_commands = (f"pilot scope {active_scope}", f"pilot author {author}",
+                                f"pilot peer {origin.key}") if peer_check == "reboot" else ()
+            check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats,
+                                        restart_commands)
     finally:
         for node in touched:
             try:
@@ -1647,7 +1667,8 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check):
             raise Failure("The pilot cleanup could not be confirmed.")
 
 
-def check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats):
+def check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats,
+                                restart_commands):
     def read(command):
         return read_pinned_repeater(target, config, report, lambda node: node.cli(command))
 
@@ -1670,9 +1691,20 @@ def check_pilot_peer_revocation(origin, target, report, config, sent, received, 
         if pairs(read(f"rules device repeater {origin.key}")).get("trust") != "denied":
             raise Failure(f"{target.name} did not read back the peer deny.")
         committed = pairs(read("rules status"))
+        # Keep the established session while allowing the normal forwarding
+        # budgets to replenish after the control transmission.
+        time.sleep(60)
         send(int(sent["last"]) + 1)
-        wait_until(lambda: int(stats(target)["peer-drop"]) > int(received["peer-drop"]),
-                   f"{target.name} to refuse the handoff after committing the deny")
+        try:
+            wait_until(lambda: int(stats(origin)["queued"]) > int(sent["queued"]),
+                       f"{origin.name} to queue the post-deny handoff")
+            wait_until(lambda: int(stats(target)["peer-drop"]) > int(received["peer-drop"]),
+                       f"{target.name} to refuse the handoff after committing the deny")
+        except Failure:
+            report["samples"].append({"type": "post-deny handoff timeout",
+                                      "revision_after": committed["rev"],
+                                      origin.name: stats(origin), target.name: stats(target)})
+            raise
         after_origin, after_target = stats(origin), stats(target)
         if (int(after_origin["queued"]) != int(sent["queued"]) + 1
                 or after_target["last"] != received["last"]
@@ -1681,11 +1713,69 @@ def check_pilot_peer_revocation(origin, target, report, config, sent, received, 
         report["samples"].append({"type": "committed peer deny stopped active handoff",
                                   "revision_before": policy["rev"], "revision_after": committed["rev"],
                                   origin.name: after_origin, target.name: after_target})
+        if restart_commands:
+            check_pilot_peer_deny_persistence(origin, target, report, config, rule_id, restart_commands,
+                                              after_origin, send, wait_until, stats, read)
     finally:
         read(f"rules delete {rule_id}")
         if read(f"rules show {rule_id}") != "Err - no active rule":
             raise Failure("The temporary peer deny cleanup could not be confirmed.")
         report["cleanup"][label] = "restored"
+
+
+def check_pilot_peer_deny_persistence(origin, target, report, config, rule_id, restart_commands,
+                                    sent, send, wait_until, stats, read):
+    starting = pairs(read("rules subnet mode"))
+    uptime = int(json.loads(read("stats-core"))["uptime_secs"])
+    if uptime < 12:
+        time.sleep(12 - uptime)
+        uptime = int(json.loads(read("stats-core"))["uptime_secs"])
+    target.usb.write(b"reboot\r")
+    target.usb.flush()
+    target.usb.close()
+    time.sleep(2)
+    elapsed = reopen_repeater(target, config)
+    target.identify()
+    if target.key != config["roles"][target.name]["public_key"].lower() or elapsed >= uptime:
+        raise Failure(f"{target.name} did not reboot with its pinned identity.")
+    if rule_id not in read(f"rules show {rule_id}") or pairs(read("rules subnet mode")) != starting:
+        raise Failure(f"{target.name} did not retain the deny and starting mode after reboot.")
+    for command in restart_commands:
+        if target.cli(command) != "OK":
+            raise Failure(f"{target.name} could not restore volatile pilot settings.")
+    label = f"{target.name} reboot case mode"
+    report["cleanup"][label] = "restore original local mode after reboot"
+    try:
+        revisions = []
+        counter, queued = int(sent["last"]), int(sent["queued"])
+        for mode in ("normal", "protected", "locked"):
+            if read(f"rules mode {mode}") != "OK" or pairs(read("rules subnet mode")).get("effective") != mode:
+                raise Failure(f"{target.name} did not enter {mode} after reboot.")
+            if pairs(read(f"rules device repeater {origin.key}")).get("trust") != "denied":
+                raise Failure(f"{target.name} lost its peer deny in {mode}.")
+            # The origin kept its session. Send a fresh frame after the
+            # minute-based forwarding budget replenishes.
+            time.sleep(60)
+            previous = int(stats(target)["peer-drop"])
+            counter += 1
+            queued += 1
+            send(counter)
+            wait_until(lambda: int(stats(target)["peer-drop"]) > previous,
+                       f"the rebooted repeater to refuse the {mode} handoff")
+            received = stats(target)
+            if (int(stats(origin)["queued"]) != queued
+                    or any(received[field] != "0" for field in ("session", "ingress", "handoff", "last"))):
+                raise Failure(f"The denied peer was admitted in {mode} after reboot.")
+            revisions.append({"mode": mode, "revision": pairs(read("rules status"))["rev"],
+                              origin.name: stats(origin), target.name: received})
+        report["samples"].append({"type": "peer deny retained through reboot and all local modes",
+                                  "uptime_before_s": uptime, "uptime_after_s": elapsed, "modes": revisions})
+    finally:
+        read(f'rules mode {starting["local"]}')
+        if pairs(read("rules subnet mode")) == starting:
+            report["cleanup"][label] = "restored"
+        else:
+            raise Failure(f"{target.name} could not restore its starting mode.")
 
 
 def run_scenarios(devices, report, selected, direct_adverts_only=False, private_channel_only=False):
@@ -1729,8 +1819,8 @@ def main():
                         help="Use ThinkNode ingress and RAK handoff receipt in the public pilot.")
     parser.add_argument("--pilot-mode", choices=("normal", "protected", "locked"), default="normal",
                         help="Run the public pilot with temporary local policy for this mode.")
-    parser.add_argument("--pilot-peer-check", choices=("unknown", "revoke"),
-                        help="Check unconfigured peer rejection or revocation of an established pilot link.")
+    parser.add_argument("--pilot-peer-check", choices=("unknown", "revoke", "reboot", "restart"),
+                        help="Check an unknown peer, active revocation, deny persistence, or clean restart recovery.")
     parser.add_argument("--baseline", action="store_true",
                         help="Select the SaveMeshcore firmware profile for preflight or quiet measurement.")
     parser.add_argument("--baseline-report", type=Path, help="Use a prior SaveMeshcore quiet JSON report.")

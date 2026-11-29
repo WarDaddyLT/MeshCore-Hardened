@@ -70,12 +70,14 @@ Use the [bench runner and report guide](scripts/hil/README.md). The existing `pu
 
 | Case | Evidence status |
 | --- | --- |
-| C1 and R1 in Normal | **PASS** on pilot firmware `87cda39`. Run `180d8f6679f74bdd91f0fb2b7a6a913d` recorded one RAK ingress and queued handoff, one verified ThinkNode handoff, zero direct ThinkNode client admissions, and the same author counter. |
-| C4 in all three modes | **PASS on an earlier build.** Both repeaters forwarded in Normal, held stock group text in Protected and Locked, and resumed forwarding after Normal was restored. |
+| C1, R1, and R2 in all three modes | **PASS** on repeater firmware `ade0541`. Six runs verified both directions with matching author counters, one handoff at the target, zero direct target admissions, and restored starting policy. |
+| C4 in all three modes | **PASS** on repeater firmware `ade0541`. Run `058da1808b7e4b6e97c253269cf43115` verified both repeaters forwarded in Normal, held stock group text in Protected and Locked, and resumed after Normal was restored. |
 | C6 | **Partial evidence on an earlier build.** An attributable client deny blocked the denied traffic while the legitimate control forwarded. The all-mode matrix and signed group-text revocation remain pending. |
 | R4 | **Partial evidence on an earlier build.** USB reboot preserved both repeater identities and saved settings. The authenticated session recovery matrix remains pending. |
+| R5 in all three modes | **PASS** on repeater firmware `cd9c629`. The RAK refused setup from the ThinkNode without its local pilot peer binding. Each case restored the binding and then verified a trusted handoff. |
+| R6 | **Partial.** The RAK dropped the next directed handoff after a Normal-mode deny committed. The first run timed out during the restored-link control. |
 | Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
-| C2, C3, C5, C7, C8, R2, R3, R5–R8, and strict-mode C1/R1 | **Pending matrix evidence.** C3 additionally requires authenticated receiving-companion support. |
-| Latest preflight, 2026-11-29 | **SKIP, no RF run.** Both repeaters and the stock OLED responded. The e-ink remained in DFU and did not answer the companion query. |
+| C2, C3, C5, C7, C8, R3, R7, and full R8 | **Pending matrix evidence.** C3 additionally requires authenticated receiving-companion support. |
+| Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
 
 The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.
