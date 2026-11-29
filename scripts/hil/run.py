@@ -916,6 +916,26 @@ def reopen_repeater(device, config):
     raise Failure(f"{device.name} did not return on its configured USB selector after reboot.")
 
 
+def repeater_state_after_reboot(device, config, before_uptime):
+    expected = config["roles"][device.name]["public_key"].lower()
+    deadline = time.monotonic() + 35
+    elapsed = reopen_repeater(device, config)
+    while time.monotonic() < deadline:
+        try:
+            state = saved_repeater_state(device)
+        except serial.SerialException:
+            device.usb.close()
+            elapsed = reopen_repeater(device, config)
+        except (Skip, Failure, ValueError):
+            # A startup line can briefly precede the real CLI reply on UART.
+            time.sleep(1)
+        else:
+            if device.key != expected or elapsed >= before_uptime:
+                raise Failure(f"{device.name} did not reboot with its pinned identity.")
+            return elapsed, state
+    raise Failure(f"{device.name} settings could not be read after reboot.")
+
+
 def run_reboot(devices, report, config):
     if any(devices[role].details.get("path_hash_bytes") != 2 for role in ROLES):
         raise Skip("Configure 2-byte paths on all four bench devices first.")
@@ -936,16 +956,8 @@ def run_reboot(devices, report, config):
         device.usb.flush()
         device.usb.close()
         time.sleep(2)
-        elapsed = reopen_repeater(device, config)
-        try:
-            after = saved_repeater_state(device)
-        except Skip as err:
-            raise Failure(f"{role} settings could not be read after reboot: {err}") from None
+        elapsed, after = repeater_state_after_reboot(device, config, uptime)
         result.update(after=after, uptime_after_s=elapsed, identity_unchanged=device.key == key)
-        if elapsed >= uptime:
-            raise Failure(f"{role} uptime did not reset after the reboot command.")
-        if device.key != key:
-            raise Failure(f"{role} identity changed after reboot.")
         changed = [field for field in before[role] if before[role][field] != after[field]]
         if changed:
             raise Failure(f"{role} settings changed after reboot: {', '.join(changed)}.")
@@ -1734,10 +1746,7 @@ def check_pilot_peer_deny_persistence(origin, target, report, config, rule_id, r
     target.usb.flush()
     target.usb.close()
     time.sleep(2)
-    elapsed = reopen_repeater(target, config)
-    target.identify()
-    if target.key != config["roles"][target.name]["public_key"].lower() or elapsed >= uptime:
-        raise Failure(f"{target.name} did not reboot with its pinned identity.")
+    elapsed, _ = repeater_state_after_reboot(target, config, uptime)
     if rule_id not in read(f"rules show {rule_id}") or pairs(read("rules subnet mode")) != starting:
         raise Failure(f"{target.name} did not retain the deny and starting mode after reboot.")
     for command in restart_commands:
