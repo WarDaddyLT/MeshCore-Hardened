@@ -76,7 +76,7 @@ For sizing only, take a maximum **185-byte** stock scoped first-hop Public frame
 | 91 | 29 |
 | 75 | 32 |
 
-The current 64-byte path allocation caps the 2-byte path at 32 entries. Actual forwarding limits can be lower. Compare with a delegated 20-byte handoff that leaves 25 entries at full stock text size, before adding any identity references. The table is a design estimate. Verify exact encoding, hop count and the overhead of a directed route on hardware.
+The current 64-byte path allocation caps the 2-byte path at 32 entries. Actual forwarding limits can be lower. Compare with a delegated 20-byte handoff that leaves 25 entries at full stock text size, before adding any identity references. The table is a design estimate. The [candidate directed wire budget](authenticated-public-wire-format.md) accounts for the stage and explicit session reference and omits optional stock transport codes. Verify exact encoding, hop count and the overhead of a directed route on hardware.
 
 ### Manual enrollment capacity
 
