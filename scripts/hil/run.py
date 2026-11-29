@@ -287,6 +287,29 @@ class Device:
         finally:
             self.request(bytes((PILOT_STATUS_CAPTURE, 0)), 0)
 
+    def acl_permissions(self, key):
+        self.usb.reset_input_buffer()
+        self.usb.write(b"get acl\r")
+        started = False
+        deadline = time.monotonic() + 3
+        idle = None
+        result = 0
+        while time.monotonic() < deadline:
+            line = self.usb.readline().decode("ascii", errors="replace").strip()
+            if line == "ACL:":
+                started = True
+                idle = time.monotonic() + 0.5
+            elif started and line.startswith("ACL recovery"):
+                raise Failure(f"{self.name} ACL needs recovery.")
+            elif started and line:
+                match = re.fullmatch(r"([0-9a-fA-F]{2}) ([0-9a-fA-F]{64})", line)
+                if match and match[2].lower() == key.lower():
+                    result = int(match[1], 16)
+                idle = time.monotonic() + 0.5
+            elif started and time.monotonic() >= idle:
+                return result
+        raise Failure(f"{self.name} did not return an ACL listing.")
+
     def identify(self, baseline=False):
         if self.name in REPEATERS:
             if self.cli("get role").lstrip("> ") != "repeater":
@@ -515,8 +538,20 @@ def run_admin_return(devices, report, config):
 
     starting = {repeater.name: pairs(read(repeater, "rules subnet mode")) for repeater in repeaters}
     touched = []
+    acl_changes = []
+
+    def permissions(repeater):
+        return read_pinned_repeater(repeater, config, report, lambda entry: entry.acl_permissions(admin.key))
+
     try:
         for repeater in repeaters:
+            previous = permissions(repeater)
+            if previous & 3 != 3:
+                label = f"{repeater.name} ADMIN ACL"
+                acl_changes.append((repeater, previous, label))
+                report["cleanup"][label] = "restore original permission byte"
+                if repeater.cli(f"setperm {admin.key} {previous | 3}") != "OK" or permissions(repeater) & 3 != 3:
+                    raise Failure(f"{repeater.name} did not confirm the temporary admin grant.")
             touched.append(repeater)
             report["cleanup"][repeater.name] = "restore original local mode"
             for mode in ("normal", "protected", "locked"):
@@ -535,6 +570,13 @@ def run_admin_return(devices, report, config):
                 read(repeater, f'rules mode {starting[repeater.name]["local"]}')
                 if pairs(read(repeater, "rules subnet mode")) == starting[repeater.name]:
                     report["cleanup"][repeater.name] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        for repeater, previous, label in reversed(acl_changes):
+            try:
+                read(repeater, f"setperm {admin.key} {previous}")
+                if permissions(repeater) == previous:
+                    report["cleanup"][label] = "restored"
             except (Failure, OSError, serial.SerialException):
                 pass
         if any(result != "restored" for result in report["cleanup"].values()):
