@@ -75,11 +75,12 @@ Use the [bench runner and report guide](scripts/hil/README.md). The existing `pu
 | C5 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters heard the two bounded stock messages. The signed pilot controls arrived before, during, and after that traffic within the 45-second deadline. Stock forwarding followed the selected mode. |
 | C6 | **Partial evidence on an earlier build.** An attributable client deny blocked the denied traffic while the legitimate control forwarded. The all-mode matrix and signed group-text revocation remain pending. |
 | R4 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters retained their identities and saved policy, then completed a fresh authenticated handoff after reboot. |
+| R3 with a Normal origin and Protected or Locked target | **PASS** on repeater firmware `cd9c629`. The target received the first directed frame while the author was unlisted and did not admit it. Adding a local author allow admitted the next independently signed handoff without changing the origin's mode. |
 | R5 in all three modes | **PASS** on repeater firmware `cd9c629`. The RAK refused setup from the ThinkNode without its local pilot peer binding. Each case restored the binding and then verified a trusted handoff. |
 | R6 and R8 in all three modes | **PASS** on repeater firmware `cd9c629`. After the RAK committed the ThinkNode deny, the ThinkNode queued a fresh handoff and the RAK refused it without advancing its accepted counter. After removing the temporary rule, a fresh trusted session and handoff passed. |
 | R7 in all three modes | **PASS** on repeater firmware `cd9c629`. After reboot, the RAK read back the existing ThinkNode deny and refused a fresh directed handoff in each mode. A trusted handoff passed after cleanup. |
 | Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
-| C2, C3, C7, C8, and R3 | **Pending matrix evidence.** C3 additionally requires two pilot-capable companions on the bench. |
+| C2, C3, C7, and C8 | **Pending matrix evidence.** C3 additionally requires two pilot-capable companions on the bench. |
 | Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
 
 The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.
