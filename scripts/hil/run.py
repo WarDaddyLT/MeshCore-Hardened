@@ -838,6 +838,32 @@ def saved_repeater_state(device):
     return state
 
 
+def run_storage_probe(devices, report):
+    device = devices["R1"]
+    initial = pairs(device.cli("rules status"))
+    before = pairs(device.cli("rules storage"))
+    if not before.get("stage") or not before.get("snapshot"):
+        raise Skip("R1 needs firmware with the USB storage diagnostic.")
+    report["storage_probe"] = evidence = {"before": before, "policy_before": initial}
+    rate = int(initial["rate"])
+    test_rate = 600 if rate != 600 else 599
+    report["cleanup"]["R1 rate"] = "verify and restore starting rate over USB"
+    try:
+        evidence["reply"] = device.cli(f"rules rate {test_rate}")
+        evidence["attempt"] = pairs(device.cli("rules storage"))
+        evidence["policy_after_attempt"] = pairs(device.cli("rules status"))
+        if (evidence["reply"] != "OK" or evidence["attempt"].get("stage") != "committed"
+                or evidence["policy_after_attempt"].get("rate") != str(test_rate)):
+            raise Failure("R1 did not commit the temporary USB rate setting.")
+    finally:
+        if pairs(device.cli("rules status")).get("rate") != str(rate):
+            device.cli(f"rules rate {rate}")
+        evidence["policy_final"] = pairs(device.cli("rules status"))
+        if evidence["policy_final"].get("rate") != str(rate):
+            raise Failure("R1 did not restore the starting USB rate setting.")
+        report["cleanup"]["R1 rate"] = "restored"
+
+
 def reopen_repeater(device, config):
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
@@ -1404,7 +1430,7 @@ def main():
     actions.add_argument("--preflight", action="store_true", help="Check bench prerequisites without transmitting.")
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
     actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot",
-                                            "private-modes", "private-onboarding", "identity"))
+                                            "private-modes", "private-onboarding", "storage-usb", "identity"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1485,6 +1511,10 @@ def main():
                         report["quiet_fixture"] = quiet_fixture(devices, config)
                     profile = "SaveMeshcore baseline" if args.baseline else "Hardened"
                     report.update(status="PASS", reason=f"Four-device {profile} preflight passed. RF not run.")
+                elif args.suite == "storage-usb":
+                    stage = "USB storage"
+                    run_storage_probe(devices, report)
+                    report.update(status="PASS", reason="R1 committed and restored a temporary USB rate setting.")
                 elif args.suite == "reboot":
                     stage = "USB reboot"
                     run_reboot(devices, report, config)

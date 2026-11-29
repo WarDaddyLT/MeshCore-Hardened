@@ -121,6 +121,8 @@ The repeater stores no packet journal. `log stop` reports that logging is disabl
 
 The repeater checks each committed policy snapshot and its revision record at boot. If the expected policy is missing or corrupt, RF forwarding and bridge exports stop. The USB CLI and enrolled local management remain available.
 
+On nRF52, run `rules storage` over USB to see the last policy transaction stage, bytes accepted for its staging file, snapshot size, and LittleFS block usage. The stage starts at `none` after reboot and becomes `committed` after a successful save. The filesystem count estimates referenced blocks. A save can reclaim the older inactive slot while leaving the current sealed policy in place.
+
 1. Run `rules recovery` over USB to see the storage status and last readable revision.
 2. Use `rules recover <last-revision>` to restore the last readable policy explicitly. If no snapshot can be used, `rules recover empty` initializes an empty managed policy. Either recovery command clears the sync key. The empty recovery also clears managed rules and secondary room settings. The primary identity, administrator ACL, and base filters are stored separately.
 3. Review or reprovision the policy, then run `rules resume` over USB. The hold survives reboot and stays in effect until resume succeeds.
