@@ -24,7 +24,7 @@ Apply and read back rules through the authorized CLI on each repeater. Start wit
 | C3 | Authenticated application delivery through the managed path | Pilot sender → R1 → R2 → pilot receiver | Receiver verifies the original author and displays one message | Same within local limits | Same with the required local client and peer allows |
 | C4 | Stock private group text | ACTOR → R1 and R2, observed separately | Eligible text forwards within filters and budgets | Unattributable transit is dropped | Unattributable transit is dropped |
 
-C2 covers the management return path. C3 requires a pilot-capable receiving endpoint and proof of both repeater hops. It remains pending.
+C2 covers the management return path. C3 requires a pilot-capable receiving endpoint and proof of both repeater hops.
 
 ## Bad actor client and repeater
 
@@ -71,6 +71,7 @@ Use the [bench runner and report guide](scripts/hil/README.md). The existing `pu
 | Case | Evidence status |
 | --- | --- |
 | C1, R1, and R2 in all three modes | **PASS** on repeater firmware `ade0541`. Six runs verified both directions with matching author counters, one handoff at the target, zero direct target admissions, and restored starting policy. |
+| C3 in all three modes | **PASS** on the isolated four-device bench with R1 `0879386`, R2 and OLED `cc0bfd4`, and the e-ink sender `09617c0`. Each run recorded both managed handoffs and exactly one authenticated OLED application message with matching text. Run IDs in Normal, Protected, and Locked were `88ca56205f114e0496bb3383b57e0843`, `086b98dc4ecd4f169beb4ffbe89c068a`, and `cc07d756eee941c5b2e3e0ce40b32bbc`. Temporary policy was restored. |
 | C4 in all three modes | **PASS** on repeater firmware `ade0541`. Run `058da1808b7e4b6e97c253269cf43115` verified both repeaters forwarded in Normal, held stock group text in Protected and Locked, and resumed after Normal was restored. |
 | C6 | **Partial evidence on an earlier build.** An attributable client deny blocked the denied traffic while the legitimate control forwarded. The all-mode matrix and signed group-text revocation remain pending. |
 | R4 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters retained their identities and saved policy, then completed a fresh authenticated handoff after reboot. |
@@ -78,7 +79,7 @@ Use the [bench runner and report guide](scripts/hil/README.md). The existing `pu
 | R6 and R8 in all three modes | **PASS** on repeater firmware `cd9c629`. After the RAK committed the ThinkNode deny, the ThinkNode queued a fresh handoff and the RAK refused it without advancing its accepted counter. After removing the temporary rule, a fresh trusted session and handoff passed. |
 | R7 in all three modes | **PASS** on repeater firmware `cd9c629`. After reboot, the RAK read back the existing ThinkNode deny and refused a fresh directed handoff in each mode. A trusted handoff passed after cleanup. |
 | Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
-| C2, C3, C5, C7, C8, and R3 | **Pending matrix evidence.** C3 additionally requires two pilot-capable companions on the bench. |
+| C2, C5, C7, C8, and R3 | See the corresponding test branches for their latest matrix evidence. |
 | Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
 
 The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.
