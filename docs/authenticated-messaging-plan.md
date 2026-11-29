@@ -82,6 +82,8 @@ The current 64-byte path allocation caps the 2-byte path at 32 entries. Actual f
 
 Start by designing for **32 enrolled clients per RAK3401 repeater** and a separate bounded table of trusted direct neighbours. A 48–64-byte record with two durable copies costs 3–4 KiB for 32 clients, 6–8 KiB for 64, and 12–16 KiB for 128 before filesystem overhead. The tested RAK reported roughly 6.3–8.1 KiB of unreferenced filesystem blocks in two configurations. Validate commits, full-table behavior and recovery before choosing the supported limit. Each managed hop needs the enrolled client keys relevant to its forwarding scope, including clients beyond direct radio reach. [RAK storage investigation](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/103)
 
+The [enrollment and replay design](authenticated-public-enrollment.md) defines local approval, durable counter blocks, peer session freshness, manual recovery, and the required test inputs.
+
 ## Implementation sequence
 
 ### 1. Establish the security and resource requirements
