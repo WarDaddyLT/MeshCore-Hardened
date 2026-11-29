@@ -2,6 +2,8 @@
 
 Build and flash development firmware as each feature lands. Formal native and four-device hardware testing follow feature implementation.
 
+First Alpha uses local policy entered and verified on each repeater through the authorized admin CLI. Automatic policy distribution, remote applied-policy confirmation, and onboarding from a peer move to the post-Alpha policy synchronization milestone. Validate manual onboarding alongside the existing physical bad-actor and legitimate-delivery checks. [Manual workflow](hardened-repeater-cli.md#first-alpha-manual-policy)
+
 | Phase | Status | Scope |
 | --- | --- | --- |
 | Source baseline | VERIFIED | Pinned [SaveMeshcore snapshot](source-baseline.md) in the independent MeshCore Hardened repository. |
@@ -15,15 +17,15 @@ Build and flash development firmware as each feature lands. Formal native and fo
 | Protected mode | IN PROGRESS (RF validation pending) | Drops unattributable transit, keeps authenticated management available, and applies a bounded 72-hour probation to fresh verified RF keys. |
 | Locked mode and enrollment freeze | IN PROGRESS (RF validation pending) | Fresh allowlisted transit, persistent independent freeze, conservative expiry, and local operator recovery. |
 | Direct-neighbour notifications | VERIFIED (build) | Private-channel notices for verified zero-hop observations, with a bounded deduplication table and send interval. |
-| Policy synchronization | VERIFIED (build) | Signed, encrypted global and regional updates between provisioned repeaters, including deletion records and explicit reconciliation. |
-| Scoped publishing authority and subnet membership | IN PROGRESS (RF validation pending) | Independent named subnet settings and scoped publisher grants. Durable USB retirement removes accepted rules for a compromised origin in that scope. |
-| Authenticated policy peers | IN PROGRESS (RF validation pending) | Fresh signed proofs establish directional session keys. Accepted policy requires both an authenticated peer and the original authorized publisher's signature. |
+| Policy synchronization | POST-ALPHA | Signed, encrypted global and regional updates between provisioned repeaters, including deletion records and explicit reconciliation. Builds exist. |
+| Scoped publishing authority | POST-ALPHA | Scoped publisher grants and durable retirement for a compromised origin. Manual subnet membership remains part of Alpha onboarding. |
+| Authenticated policy peers | POST-ALPHA | Fresh signed proofs establish directional session keys. Accepted policy requires both an authenticated peer and the original authorized publisher's signature. |
 | Managed onboarding hold | IN PROGRESS (RF validation pending) | New subnet assignments durably hold radio and bridge transit. Local administration and authenticated setup remain available. A verified initial policy commit is required to release the hold. |
-| Subnet mode propagation | IN PROGRESS (RF validation pending) | Signed mode changes fit one control payload and stay within the configured subnet. A member retains its committed revision across reboot and partitions. Local restrictions can keep its effective mode stricter. |
-| Applied-policy confirmation | IN PROGRESS (RF validation pending) | On-demand authenticated subnet status distinguishes a recent matching reply from stale and unknown peers. Re-established sessions queue current policy and eligible deletion checkpoints. |
+| Subnet mode propagation | POST-ALPHA | Signed mode changes fit one control payload and stay within the configured subnet. A member retains its committed revision across reboot and partitions. Local restrictions can keep its effective mode stricter. |
+| Applied-policy confirmation | POST-ALPHA | On-demand authenticated subnet status distinguishes a recent matching reply from stale and unknown peers. Re-established sessions queue current policy and eligible deletion checkpoints. |
 | Manual onboarding | IN PROGRESS (RF validation pending) | An authorized administrator can review and commit local starting policy while transit remains held. Activation requires a durable commit of the reviewed revision. |
-| Peer onboarding | IN PROGRESS (RF validation pending) | An authenticated peer can supply a signed, scoped snapshot in bounded blocks. Verified staging preserves the forwarding hold. |
-| Verified onboarding activation | IN PROGRESS (RF validation pending) | Both paths use revision-bound review and durable activation. Peer-supplied provenance survives reboot and its authority is checked again before forwarding opens. |
+| Peer onboarding | POST-ALPHA | An authenticated peer can supply a signed, scoped snapshot in bounded blocks. Verified staging preserves the forwarding hold. |
+| Verified onboarding activation | IN PROGRESS (RF validation pending) | First Alpha verifies revision-bound review and durable activation of manually entered policy. |
 | Optional room identity | VERIFIED (build) | Separate persistent room identity, signed contact export, and a read-only room adapter. It defaults off pending stock Android validation. |
 | RAK3401 development flash | VERIFIED | USB DFU completed. The repeater returned in application mode and responded to `rules status` with revision 0, open mode, and capacity for 24 records. |
 | Formal validation and release | IN PROGRESS | Host tests and initial four-device cases passed. The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) tracks the remaining exact-image RF matrix and stock Android checks. |
@@ -93,7 +95,7 @@ Audit references include [core routing](../src/Mesh.cpp), [radio dispatch](../sr
 1. Parse the frame and apply the route's structure, path, scope, loop, and duplicate checks before expensive decisions where routing semantics permit. Keep inherited filters in force.
 2. Attribute a source only when the frame or authenticated management exchange supports it. A matching deny takes precedence over an allowlist or probation. Apply the active mode to remaining traffic. Normal can admit stock legacy traffic. Protected requires attribution and can admit probationary keys. Locked needs a verified allowlisted key.
 3. Charge approved traffic to a category budget and, where attributable, the corresponding per-key budget. The radio scheduler still applies the configured airtime and queue limits. Aggregate counters report the drop reason.
-4. Keep local restrictions local. A subnet mode change requires an authorized issuer and authenticated policy propagation. Keep subnet and region scope independent. A local restriction can further limit the effective policy without weakening an active subnet restriction. A reboot or partition retains the last valid committed policy and marks unconfirmed peers stale or unknown. An interrupted first-time setup keeps managed forwarding disabled.
+4. In First Alpha, apply restrictions on each intended repeater through the authorized CLI and confirm its local policy. A reboot retains committed policy. An interrupted first-time setup keeps managed forwarding disabled. Post-Alpha shared mode updates require an authorized issuer and authenticated policy propagation. Subnet and region scope remain independent.
 5. Use trustworthy elapsed time for probation and temporary restrictions. An unreliable clock cannot advance probation or silently relax a restriction. Resume time-based changes once the clock can support them. Keep authorized USB recovery available.
 
 ## RF acceptance thresholds
@@ -106,6 +108,6 @@ Use these initial thresholds for the controlled alpha bench. Confirm the packet 
 | Normal under controlled load in a different category | At least 90% delivery for the legitimate messages, with 95th-percentile delivered-message latency at most 15 seconds. Record attacker-category forwarding airtime against the configured cap and confirm dispatcher limits. |
 | Separate unaffected subnet | Meets the quiet Normal thresholds while the other subnet changes mode or experiences controlled abuse. |
 | Protected and Locked | Zero forwarded frames from the disallowed test classes or attributable banned keys. Verify intended stock exclusions, allowed attributable traffic, and unchanged policy on the unaffected subnet. |
-| Recovery and onboarding | Zero managed forwards before either onboarding path commits. Validate the applied revision and return to quiet Normal thresholds after restoring Normal and clearing the controlled load. |
+| Recovery and manual onboarding | Zero managed forwards before the reviewed manual policy commits. Validate the applied revision and return to quiet Normal thresholds after restoring Normal and clearing the controlled load. |
 
 Record every attempted legitimate send in the delivery-rate denominator. Report latency for delivered messages. A same-class legacy spam test measures total class containment and documents any stock-message loss separately because the repeater has no verifiable sender to prioritize within that class.

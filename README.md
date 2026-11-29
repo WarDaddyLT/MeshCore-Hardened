@@ -6,6 +6,8 @@
 
 MeshCore Hardened is repeater firmware for LoRa MeshCore networks. It retains the SaveMeshcore packet filters and adds persistent per-key rules, private direct-neighbour notices, encrypted policy synchronization between trusted repeaters, and an optional read-only administration room. Run official MeshCore firmware on your companion radios.
 
+**First Alpha uses manually configured policy.** Apply the same local policy commands through the authorized admin CLI on each repeater that needs them. Rule sharing, fleet mode propagation, and peer snapshot onboarding are post-Alpha. [First Alpha policy workflow](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
+
 > [!IMPORTANT]
 > A public-key blacklist can block a signed advertisement and restrict services addressed to this repeater. A stock private-channel text packet lacks a sender identity that a transit repeater can verify. In the bench run, the RAK3401 stopped forwarding the blacklisted M5's signed advert and continued forwarding its private group text. Use the channel filters, packet policies, and category budgets for traffic without a verifiable sender.
 
@@ -22,7 +24,7 @@ AI-assisted implementation was subject to human direction, review, correction, a
 - [Base filters and enforced settings](#base-filters-and-enforced-settings)
 - [Persistent rules and remote administration](#persistent-rules-and-remote-administration)
 - [Private direct-neighbour notices](#private-direct-neighbour-notices)
-- [Share signed rules between repeaters](#share-signed-rules-between-repeaters)
+- [Share signed rules between repeaters (post-Alpha)](#share-signed-rules-between-repeaters)
 - [Optional administration room](#optional-administration-room)
 - [Troubleshooting](#troubleshooting)
 - [Build and release](#build-and-release)
@@ -245,6 +247,8 @@ The observation must come over RF, pass signed-advert processing, and have no re
 Use `neighbours status` for `channel`, `observed`, and `pending`. Use `neighbours channel off` to disable notices. Share the channel key only with intended recipients. A captured signed advert replayed nearby can still appear to have zero recorded hops. The observation records the received RF frame and its route metadata, which cannot establish geographic distance.
 
 ## Share signed rules between repeaters
+
+Over-the-air synchronization is opt-in development functionality and scheduled after First Alpha. Use the local CLI workflow for Alpha deployment. [First Alpha policy workflow](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
 
 A repeater assigned to a managed subnet with `rules subnet <name>` holds transit while it is onboarding. Check `rules onboarding` for its state. To commission it without a peer, enter and inspect its starting policy through the admin CLI, run `rules onboarding review`, then commit the displayed token with `rules onboarding commit <review>`. A failed write or a changed policy leaves transit held. [Manual onboarding](docs/hardened-repeater-cli.md#manual-onboarding)
 

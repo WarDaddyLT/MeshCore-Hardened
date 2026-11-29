@@ -12,6 +12,8 @@ People use MeshCore to communicate. A legitimate user should still be able to se
 
 The managed network consists of the repeaters running Hardened. It may be the entire forwarding network or a segment of a wider MeshCore mesh. The stock-client Alpha preserves the stock MeshCore app and companion firmware for ordinary users in Normal. Administrators may flash dedicated companion firmware for management. A separate, post-Alpha authenticated messaging milestone adds companion firmware capable of sending and verifying protected messages. The repeaters enforce policy even when no administrator is online.
 
+First Alpha operators enter and verify local policy on each managed repeater through the authorized admin CLI. Automatic policy propagation and onboarding from a peer are post-Alpha milestones.
+
 ## Threats and remedies
 
 | Threat | How we intend to respond |

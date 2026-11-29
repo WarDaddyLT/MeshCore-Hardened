@@ -4,6 +4,8 @@
 
 The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) records the required physical validation. Before creating a GitHub Alpha release, record the firmware Git commit and SHA-256 of both installed repeater images in the local bench configuration, complete the four-device validation, and link the passing evidence from the issue.
 
+First Alpha uses local policy entered on each repeater through the authorized admin CLI. Verify policy readback and reviewed manual onboarding. Automatic policy propagation, remote applied-policy confirmation, and peer snapshot onboarding are post-Alpha. [Manual policy procedure](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
+
 Prepare the local bundle from the saved RAK 1W application DFU ZIP and ThinkNode M5 application BIN for the verified candidate.
 
 ```sh
