@@ -175,6 +175,8 @@ Use `--pilot-peer-check restart` to verify both repeaters retain their policy an
 
 Use `--pilot-mixed-mode --pilot-mode protected` or `--pilot-mixed-mode --pilot-mode locked` to keep the sending repeater in Normal while testing the receiving repeater's independent client policy. The recipient repeater must start with the pilot author unlisted. The runner verifies the negative observation and repeats the authenticated handoff after committing a temporary local allow.
 
+Use `--pilot-stock-deny` to verify that a local deny overrides a stock client's allow on both repeaters. The stock companion sends one direct advert and the approved pilot sender supplies a positive control. Use `--pilot-signed-deny` separately to show that adding a local author deny stops an otherwise eligible signed handoff at the receiving repeater. Run each case in all three modes.
+
 On the first bench install the e-ink reported a different MeshCore identity. The `--observer` option authorizes restoring its anonymous name, radio settings, and private channel on the same pinned USB serial and records the new key in the output config. Existing ADMIN grants on the repeaters still refer to the old key until an administrator updates them. The pilot provisions its own temporary author grant from the current pin.
 
 Run `180d8f6679f74bdd91f0fb2b7a6a913d` passed on firmware `87cda394183f753a3a2644be33f5a35fabee5c1f` at 869.618 MHz, 62.5 kHz, SF8, CR 4/8. R1 recorded one authenticated client ingress and one queued handoff. R2 recorded one authenticated handoff and zero client ingresses, with the same author counter. Both pilot sessions were cleared. The stock OLED companion was present for preflight.
