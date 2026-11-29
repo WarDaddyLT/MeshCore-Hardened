@@ -173,6 +173,12 @@ Use `--pilot-peer-check unknown` to require a refusal when the pilot peer has no
 
 Use `--pilot-peer-check restart` to verify both repeaters retain their policy and establish a fresh session after reboot. Use `--pilot-peer-check reboot` to keep a temporary peer deny through a receiving repeater reboot and verify refusal over LoRa in each operating mode before restoring the policy.
 
+### Authenticated receiving companion
+
+Build the two repeater pilot environments and the pilot companion environment for each endpoint. The OLED target is `WioTrackerL1_public_pilot`. In a dedicated isolated fixture, pin the second pilot companion in the recipient slot represented by `ACTOR` and record its built image hash. Keep the stock actor fixture available for stock and admission cases.
+
+Run `bench.sh run --suite public-pilot --pilot-recipient --pilot-mode <mode> --isolated-rf --config <recipient-config> --report <report>`. The runner establishes a separate directed session from the final repeater to the recipient. The recipient verifies the last link, original signature, author counter, and private channel before showing the text. The report checks that the receiving application observed exactly one matching message and that both repeater admissions and the final handoff were recorded.
+
 On the first bench install the e-ink reported a different MeshCore identity. The `--observer` option authorizes restoring its anonymous name, radio settings, and private channel on the same pinned USB serial and records the new key in the output config. Existing ADMIN grants on the repeaters still refer to the old key until an administrator updates them. The pilot provisions its own temporary author grant from the current pin.
 
 Run `180d8f6679f74bdd91f0fb2b7a6a913d` passed on firmware `87cda394183f753a3a2644be33f5a35fabee5c1f` at 869.618 MHz, 62.5 kHz, SF8, CR 4/8. R1 recorded one authenticated client ingress and one queued handoff. R2 recorded one authenticated handoff and zero client ingresses, with the same author counter. Both pilot sessions were cleared. The stock OLED companion was present for preflight.
