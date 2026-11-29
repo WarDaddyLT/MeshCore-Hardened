@@ -170,14 +170,18 @@ class PrivateModeSuiteTest(unittest.TestCase):
 
 class RebootSuiteTest(unittest.TestCase):
     def setUp(self):
-        self.devices = {role: Mock(details={"path_hash_bytes": 2}, key=role) for role in ROLES}
+        self.devices = {role: Mock(details={"path_hash_bytes": 2}, key=f"{i + 1:064x}")
+                        for i, role in enumerate(ROLES)}
+        for role, device in self.devices.items():
+            device.name = role
+        self.config = {"roles": {role: {"public_key": device.key} for role, device in self.devices.items()}}
         self.state = {"get advert.interval": "0", "get flood.advert.interval": "0"}
 
     def test_enabled_periodic_advert_skips_before_rebooting_either_device(self):
         with patch("run.saved_repeater_state",
                    side_effect=[self.state, {**self.state, "get flood.advert.interval": "47"}]):
             with self.assertRaisesRegex(Skip, "Disable periodic adverts"):
-                run_reboot(self.devices, {}, {})
+                run_reboot(self.devices, {}, self.config)
         for role in ("R1", "R2"):
             self.devices[role].usb.write.assert_not_called()
 
@@ -186,7 +190,7 @@ class RebootSuiteTest(unittest.TestCase):
         with patch("run.saved_repeater_state", return_value=self.state), patch("run.time.sleep"), \
                 patch("run.reopen_repeater", return_value=107):
             with self.assertRaisesRegex(Failure, "uptime did not reset"):
-                run_reboot(self.devices, {}, {})
+                run_reboot(self.devices, {}, self.config)
         self.devices["R1"].usb.write.assert_called_once_with(b"reboot\r")
         self.devices["R2"].usb.write.assert_not_called()
 
@@ -237,10 +241,10 @@ class QuietDeliveryTest(unittest.TestCase):
             return SimpleNamespace(details={"channel_slots": 40, "path_hash_bytes": 2}, request=lambda command, _: records[command])
 
         readback = {"region list allowed": scope, "region get *": "*", "get repeat": "> on"}
-        repeater = SimpleNamespace(cli=readback.__getitem__,
-                                   details={"path_hash_bytes": 2, "configured_firmware_sha256": "a" * 64,
-                                            "configured_firmware_git_sha": "b" * 40})
-        config = {"bench_scope": scope, "bench_channel_slots": {"ADMIN": 1, "ACTOR": 2}}
+        repeater = SimpleNamespace(cli=readback.__getitem__, details={"path_hash_bytes": 2})
+        config = {"bench_scope": scope, "bench_channel_slots": {"ADMIN": 1, "ACTOR": 2},
+                  "roles": {role: {"firmware_sha256": "a" * 64, "firmware_git_sha": "b" * 40}
+                            for role in ("R1", "R2")}}
         devices = {"R1": repeater, "R2": repeater, "ADMIN": companion(1, private), "ACTOR": companion(2, private)}
         fixture = quiet_fixture(devices, config)
         baseline = {"status": "PASS", "operation": "quiet", "repeater_profile": "savemeshcore",
