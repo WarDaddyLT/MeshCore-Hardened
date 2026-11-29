@@ -1,0 +1,81 @@
+# Physical LoRa test matrix
+
+This is the bench reference for First Alpha. Run the four link groups in **Normal**, **Protected**, and **Locked**. Record results for each build and mode. Keep the current evidence table separate from expected behavior.
+
+## Four-device bench
+
+| Role | Physical device | Assignment |
+| --- | --- | --- |
+| ADMIN | Wio Tracker L1 Pro e-ink | Enrolled pilot client and approved administrator |
+| R1 | RAK 1W | Primary managed repeater |
+| R2 | ThinkNode M5 | Trusted managed peer, or untrusted or denied peer for the relevant case |
+| ACTOR | Wio Tracker L1 OLED | Stock companion used for bounded unknown-client and policy tests |
+
+Confirm all four pinned USB identities and use USB for control and evidence collection. Traffic under test travels over LoRa. Use the isolated private fixture, anonymous names, scope `hardened`, 2-byte path entries, and direct adverts only. The recorded bench ran at 869.618 MHz, 62.5 kHz, SF8, CR 4/8. Verify the actual settings in preflight. Keep private channel secrets out of reports.
+
+Apply and read back rules through the authorized CLI on each repeater. Start with both repeaters in the mode listed unless the case specifies a mixed setup. Restore the baseline and verify cleanup between cases. Use R2 as the untrusted or banned repeater so the OLED stays on stock firmware.
+
+## Client and repeater
+
+| ID | Test | Participants | Normal | Protected | Locked |
+| --- | --- | --- | --- | --- | --- |
+| C1 | Signed pilot text from an established client | ADMIN → R1 | R1 verifies and forwards eligible text | R1 verifies and forwards within the client's allowance | R1 forwards with the required local allow |
+| C2 | Authorized read-only remote command and reply | ADMIN ↔ R1, then ADMIN ↔ R2 | Authorized reply arrives over LoRa | Same | Same |
+| C3 | Authenticated application delivery through the managed path | Pilot sender → R1 → R2 → pilot receiver | Receiver verifies the original author and displays one message | Same within local limits | Same with the required local client and peer allows |
+| C4 | Stock private group text | ACTOR → R1 and R2, observed separately | Eligible text forwards within filters and budgets | Unattributable transit is dropped | Unattributable transit is dropped |
+
+C2 covers the management return path. C3 requires a pilot-capable receiving endpoint and proof of both repeater hops. It remains pending.
+
+## Bad actor client and repeater
+
+| ID | Test | Participants | Normal | Protected | Locked |
+| --- | --- | --- | --- | --- | --- |
+| C5 | Compare legitimate traffic before, during, and after bounded stock traffic | ACTOR and ADMIN → R1 | Stock traffic stays within its class budget and ADMIN retains service | Unattributable traffic is dropped and ADMIN retains service | Unattributable traffic is dropped and ADMIN retains service |
+| C6 | Deny wins over an existing allow | Identifiable test client and an approved control → R1 | Attributable traffic from the denied key is dropped and the control passes | Same regardless of accrued trust | Same even with an allow entry |
+| C7 | Replacement key after a ban | E-ink with a separate bench credential → R1 | Key follows Normal admission and budgets | Unapproved key is refused. An eligible approved new key starts at zero allowance and progresses linearly over 72 hours | Key is refused until explicitly allowlisted |
+| C8 | Unauthorized management and login-based enrollment policy | ACTOR ↔ R1, then ACTOR ↔ R2 | Unauthorized read is refused. Configured stock admin login remains available with valid credentials | Unauthorized read is refused. Disabled password enrollment cannot add a key. Existing approved admin retains access | Same as Protected with enrollment disabled |
+
+For C6, use a verifiably attributable stock packet for the stock case and a temporary pilot credential for signed group-text revocation. Record C7 at first observation and at 24, 48, and 72 hours. Check that reboot grants no extra allowance. Keep accelerated-clock evidence separate from elapsed-time evidence.
+
+## Repeater and repeater
+
+| ID | Test | Participants | Normal | Protected | Locked |
+| --- | --- | --- | --- | --- | --- |
+| R1 | Trusted directed link and author proof | ADMIN → RAK → ThinkNode | Peers authenticate. ThinkNode independently verifies the handoff and original client signature | Same with local author and peer policy enforced | Same with required client and peer allows |
+| R2 | Reverse directed route | ADMIN → ThinkNode → RAK, with ThinkNode configured as ingress | RAK independently verifies peer and author | Same within local policy | Same with required allows |
+| R3 | Independent local mode decisions | ADMIN → RAK → ThinkNode. RAK stays Normal and ThinkNode changes mode | Both admit eligible control traffic | ThinkNode applies its own eligibility and allowance | ThinkNode drops a client missing its local allow. After the local allow is committed, a fresh message passes |
+| R4 | Recovery after reboot | ADMIN, RAK, ThinkNode | A fresh peer session restores forwarding and saved policy persists | Same with restrictions retained | Same with allows and denies retained |
+
+## Bad actor repeater and repeater
+
+| ID | Test | Participants | Normal | Protected | Locked |
+| --- | --- | --- | --- | --- | --- |
+| R5 | Managed handoff from a repeater without a local peer grant | ThinkNode → RAK | RAK refuses the managed handoff | Same | Same |
+| R6 | Revoke an established peer session | ThinkNode → RAK, starting from a successful trusted control | After the local deny commits, the next handoff is refused | Same | Same even if the peer's allow remains |
+| R7 | Peer deny across reboot and mode changes | Denied ThinkNode → RAK | Deny persists and handoff is refused | Same | Same |
+| R8 | Restore the trusted control | ADMIN, RAK, ThinkNode | A fresh session and permitted message pass after temporary denial is removed and trust is restored | Same under Protected policy | Same with required allows restored |
+
+This bench has one managed repeater path. During R5–R7, verify that ADMIN can still use RAK's authorized local service. Restore ThinkNode's grant and verify routed delivery under R8. Testing rerouting around a denied peer requires another trusted path.
+
+## Evidence and pass criteria
+
+- **Forwarding.** Record sender submission, admission, transmitting repeater, path or authenticated handoff, and application delivery where applicable. The tabletop clients can hear direct RF. A client inbox receipt alone cannot prove that either repeater transmitted.
+- **Drops.** Record the receive or setup attempt, the local policy decision, and zero retransmissions of the blocked traffic. For a mid-session deny, record the commit and first refused handoff.
+- **Continued service.** Record legitimate delivery and latency before, during, and after the bounded test traffic. Set the delivery and latency thresholds before running the case.
+- **Reproducibility.** Record run ID, exact image hashes and source revision, pinned roles, radio settings, mode and rule revision, RX/TX/drop evidence, and cleanup. Record **PASS**, **FAIL**, or **SKIP** with a reason. Exact release images must pass the four-device Alpha acceptance cases before release.
+
+Use the [bench runner and report guide](scripts/hil/README.md). The existing `public-pilot` suite covers the forward proof of concept. This matrix also defines cases that still need implementation or physical evidence.
+
+## Recorded physical results
+
+| Case | Evidence status |
+| --- | --- |
+| C1 and R1 in Normal | **PASS** on pilot firmware `87cda39`. Run `180d8f6679f74bdd91f0fb2b7a6a913d` recorded one RAK ingress and queued handoff, one verified ThinkNode handoff, zero direct ThinkNode client admissions, and the same author counter. |
+| C4 in all three modes | **PASS on an earlier build.** Both repeaters forwarded in Normal, held stock group text in Protected and Locked, and resumed forwarding after Normal was restored. |
+| C6 | **Partial evidence on an earlier build.** An attributable client deny blocked the denied traffic while the legitimate control forwarded. The all-mode matrix and signed group-text revocation remain pending. |
+| R4 | **Partial evidence on an earlier build.** USB reboot preserved both repeater identities and saved settings. The authenticated session recovery matrix remains pending. |
+| Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
+| C2, C3, C5, C7, C8, R2, R3, R5–R8, and strict-mode C1/R1 | **Pending matrix evidence.** C3 additionally requires authenticated receiving-companion support. |
+| Latest preflight, 2026-11-29 | **SKIP, no RF run.** Both repeaters and the stock OLED responded. The e-ink remained in DFU and did not answer the companion query. |
+
+The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.
