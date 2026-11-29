@@ -656,6 +656,30 @@ def private_group_counters(device):
     return {**device.stats(), "group_text_admitted_ms": int(group["admitted-ms"])}
 
 
+def read_pinned_repeater(device, config, report, read):
+    try:
+        return read(device)
+    except serial.SerialException:
+        device.usb.close()
+        reopen_repeater(device, config)
+        device.identify()
+        if device.key != config["roles"][device.name]["public_key"].lower():
+            raise Failure(f"{device.name} did not return with its pinned identity.")
+        report.setdefault("usb_read_reconnects", []).append(device.name)
+        return read(device)
+
+
+def private_counter_reader(config, report):
+    def collect(device):
+        uptime = int(json.loads(device.cli("stats-core"))["uptime_secs"])
+        return {**private_group_counters(device), "uptime_s": uptime}
+
+    def read(device):
+        return read_pinned_repeater(device, config, report, collect)
+
+    return read
+
+
 def sample_private_mode(devices, slot, mode, report, held_repeater=None, read_counters=None):
     read_counters = read_counters or private_group_counters
     before = {role: read_counters(devices[role]) for role in REPEATERS}
@@ -666,7 +690,8 @@ def sample_private_mode(devices, slot, mode, report, held_repeater=None, read_co
     after = {role: read_counters(devices[role]) for role in REPEATERS}
     for role in REPEATERS:
         if before[role].get("uptime_s", 0) > after[role].get("uptime_s", 0):
-            raise Failure(f"{role} rebooted during the private message sample.")
+            raise Failure(f"{role} rebooted during the private message sample "
+                          f"(uptime {before[role]['uptime_s']} s to {after[role]['uptime_s']} s).")
     deltas = {role: {field: (after[role][field] - value) & 0xffffffff
                      for field, value in before[role].items() if field != "uptime_s"} for role in REPEATERS}
     report["samples"].append({"type": "private group text", "sender": "ACTOR", "mode": mode,
@@ -700,9 +725,14 @@ def run_private_modes(devices, report, config):
     report["private_modes_policy_before"] = starting
     slot = config["bench_channel_slots"]["ACTOR"]
     devices["ACTOR"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
+    read_counters = private_counter_reader(config, report)
+
+    def read_mode(device):
+        return pairs(device.cli("rules subnet mode"))
+
     touched = set()
     try:
-        sample_private_mode(devices, slot, "normal", report)
+        sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
         for mode in ("protected", "locked"):
             for role in REPEATERS:
                 device = devices[role]
@@ -711,24 +741,29 @@ def run_private_modes(devices, report, config):
                 if (device.cli(f"rules mode {mode}") != "OK"
                         or pairs(device.cli("rules subnet mode")).get("effective") != mode):
                     raise Failure(f"{role} did not confirm effective {mode} mode.")
-            sample_private_mode(devices, slot, mode, report)
+            sample_private_mode(devices, slot, mode, report, read_counters=read_counters)
     finally:
         observed = report["private_modes_policy_after"] = {}
         for role in REPEATERS:
             device = devices[role]
             try:
-                if role in touched:
-                    device.cli("rules mode normal")
-                observed[role] = pairs(device.cli("rules subnet mode"))
+                observed[role] = read_pinned_repeater(device, config, report, read_mode)
+                if role in touched and observed[role]["local"] != "normal":
+                    try:
+                        device.cli("rules mode normal")
+                    except serial.SerialException:
+                        # The write may have succeeded before the USB connection dropped.
+                        pass
+                    observed[role] = read_pinned_repeater(device, config, report, read_mode)
                 if observed[role] != starting[role]:
                     raise Failure("policy differs from starting state")
                 if role in touched:
                     report["cleanup"][role] = "restored"
-            except (Failure, OSError, serial.SerialException):
+            except (Skip, Failure, KeyError, ValueError, OSError, serial.SerialException):
                 report["cleanup"][role] = "verify local Normal and original signed subnet revision"
-        if any(value != "restored" for value in report["cleanup"].values()):
-            raise Failure("Private mode test policy restore could not be verified.")
-    sample_private_mode(devices, slot, "normal", report)
+    if any(value != "restored" for value in report["cleanup"].values()):
+        raise Failure("Private mode test policy restore could not be verified.")
+    sample_private_mode(devices, slot, "normal", report, read_counters=read_counters)
 
 
 def run_quiet_probe(devices, report, config):
@@ -1084,24 +1119,7 @@ def prepare_private_onboarding(devices, report, config):
     slot = config["bench_channel_slots"]["ACTOR"]
     devices["ACTOR"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
 
-    def read_counters(device):
-        def collect():
-            uptime = int(json.loads(device.cli("stats-core"))["uptime_secs"])
-            return {**private_group_counters(device), "uptime_s": uptime}
-
-        try:
-            return collect()
-        except serial.SerialException:
-            key = device.key
-            device.usb.close()
-            reopen_repeater(device, config)
-            device.identify()
-            if device.key != key:
-                raise Failure(f"{device.name} did not return with its pinned identity.")
-            report.setdefault("usb_counter_reconnects", []).append(device.name)
-            return collect()
-
-    return active, slot, read_counters
+    return active, slot, private_counter_reader(config, report)
 
 
 def hold_private_onboarding(joining, report):

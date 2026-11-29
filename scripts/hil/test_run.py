@@ -16,7 +16,7 @@ from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failu
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
 from run import test_peer_onboarding as run_peer_onboarding
 from run import confirm_sync_command, test_sync_fresh as run_sync_fresh
-from run import run_reboot, sample_private_mode
+from run import read_pinned_repeater, run_private_modes, run_reboot, sample_private_mode
 from run import decode_quiet_receipt, quiet_criteria, quiet_fixture, quiet_summary, validate_quiet_baseline, run_scenarios, pairs, test_shared_rule_recovery as run_shared_rule_recovery
 
 from setup_bench import observer_secret
@@ -113,6 +113,31 @@ class RakRollbackPackageTest(unittest.TestCase):
 
 
 class PrivateModeSuiteTest(unittest.TestCase):
+    def test_counter_reconnect_rejects_a_different_identity_before_retrying(self):
+        from serial import SerialException
+
+        device = SimpleNamespace(name="R1", key="new", usb=Mock(), identify=Mock())
+        read = Mock(side_effect=SerialException("USB disconnected"))
+        config = {"roles": {"R1": {"public_key": "original"}}}
+        with patch("run.reopen_repeater") as reopen:
+            with self.assertRaisesRegex(Failure, "pinned identity"):
+                read_pinned_repeater(device, config, {}, read)
+        reopen.assert_called_once_with(device, config)
+        read.assert_called_once_with(device)
+
+    def test_cleanup_preserves_the_original_sample_failure(self):
+        devices = {role: Mock() for role in ROLES}
+        normal = "subnet=bench-policy local=normal effective=normal"
+        for role in ("R1", "R2"):
+            devices[role].cli.side_effect = [normal, "> 0", "> 0", Failure("USB cleanup")]
+        report = {"cleanup": {}}
+        config = {"bench_channel_slots": {"ACTOR": 2}}
+        with patch("run.quiet_fixture"), patch("run.sample_private_mode", side_effect=Failure("rebooted")):
+            with self.assertRaisesRegex(Failure, "rebooted"):
+                run_private_modes(devices, report, config)
+        self.assertEqual(set(report["cleanup"]), {"R1", "R2"})
+        self.assertEqual(devices["R1"].cli.call_count, 4)
+
     def test_held_repeater_requires_receipt_without_forwarding(self):
         devices = {role: Mock() for role in ROLES}
         before = {"flood_rx": 0, "flood_tx": 0, "group_text_admitted_ms": 0, "identity": 0, "locked": 0}
