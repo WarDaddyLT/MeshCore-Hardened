@@ -1493,9 +1493,10 @@ REMAINING = ("remaining ACL cases", "complete filter regression", "physical part
 
 
 FLOOD_ADVERT_SUITES = {"actor", "filtering", "security", "shared", "onboarding-manual", "onboarding-peer"}
+STOCK_CONTINUITY_DEADLINE_S = 45
 
 
-def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer_check=None):
+def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer_check=None, stock_check=False):
     report["pilot_mode"] = mode
     report["pilot_peer_check"] = peer_check
 
@@ -1506,7 +1507,7 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             run_public_pilot_route(devices, report, config, reverse, None)
             report["samples"].append({"type": "fresh authenticated session after both repeaters rebooted"})
             return
-        run_public_pilot_route(devices, report, config, reverse, peer_check)
+        run_public_pilot_route(devices, report, config, reverse, peer_check, stock_check)
         if peer_check:
             if peer_check in ("revoke", "reboot"):
                 # Give the configured minute-based rate budgets a full window
@@ -1583,7 +1584,7 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             raise Failure("Temporary pilot policy cleanup failed. See report cleanup.")
 
 
-def run_public_pilot_route(devices, report, config, reverse, peer_check):
+def run_public_pilot_route(devices, report, config, reverse, peer_check, stock_check=False):
     report["quiet_fixture"] = quiet_fixture(devices, config)
     origin, target = (devices[role] for role in (("R2", "R1") if reverse else REPEATERS))
     admin = devices["ADMIN"]
@@ -1650,9 +1651,15 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check):
                 raise Failure(f"ADMIN USB failed while submitting the pilot message: {error}") from error
 
         counter = int(time.time())
+        started = time.monotonic()
+        if stock_check:
+            report["stock_continuity_threshold"] = {
+                "stock_messages": 2, "pilot_deadline_s": STOCK_CONTINUITY_DEADLINE_S, "pilot_controls_required": 3}
         send(counter)
         try:
-            wait_until(lambda: stats(target)["last"] == str(counter), f"the {target.name} authenticated receipt")
+            timeout = STOCK_CONTINUITY_DEADLINE_S if stock_check else 90
+            wait_until(lambda: stats(target)["last"] == str(counter), f"the {target.name} authenticated receipt",
+                       timeout=max(1, timeout - (time.monotonic() - started)))
         except Failure:
             report["samples"].append({"type": "pilot receipt timeout", origin.name: stats(origin),
                                       target.name: stats(target)})
@@ -1668,6 +1675,12 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check):
                                 f"pilot peer {origin.key}") if peer_check == "reboot" else ()
             check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats,
                                         restart_commands)
+        if stock_check:
+            baseline_s = round(time.monotonic() - started, 2)
+            if baseline_s > STOCK_CONTINUITY_DEADLINE_S:
+                raise Failure("The signed baseline exceeded the continuity deadline.")
+            check_pilot_stock_continuity(devices["ACTOR"], origin, target, report, config,
+                                         counter, send, wait_until, stats, baseline_s)
     finally:
         for node in touched:
             try:
@@ -1679,6 +1692,49 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check):
                 report["cleanup"][node.name] = "pilot stop unconfirmed"
         if any(report["cleanup"][node.name] != "pilot stopped" for node in touched):
             raise Failure("The pilot cleanup could not be confirmed.")
+
+
+def check_pilot_stock_continuity(actor, origin, target, report, config, counter, send, wait_until, stats, baseline_s):
+    deadline_s = STOCK_CONTINUITY_DEADLINE_S
+    stock_stats = private_counter_reader(config, report)
+    repeaters = (origin, target)
+    time.sleep(60)
+    before = {node.name: stock_stats(node) for node in repeaters}
+    slot = config["bench_channel_slots"]["ACTOR"]
+    trial = uuid.uuid4().hex[:8]
+    for index in range(2):
+        stamp = int(time.time())
+        actor.request(bytes((SEND_CHANNEL_TEXT, 0, slot)) + struct.pack("<I", stamp)
+                      + f"HIL private stock {trial} {index}".encode("ascii"), 0)
+        if index == 0:
+            started = time.monotonic()
+            send(counter + 1)
+            time.sleep(2)
+    remaining = max(1, deadline_s - (time.monotonic() - started))
+    wait_until(lambda: stats(target)["last"] == str(counter + 1),
+               "the signed control sent during stock traffic", timeout=remaining)
+    during_s = round(time.monotonic() - started, 2)
+    time.sleep(8)
+    after = {node.name: stock_stats(node) for node in repeaters}
+    for node in repeaters:
+        was, now = before[node.name], after[node.name]
+        if now["uptime_s"] < was["uptime_s"] or now["flood_rx"] - was["flood_rx"] < 2:
+            raise Failure(f"{node.name} did not observe both stock messages.")
+        stock_tx = now["flood_tx"] - was["flood_tx"]
+        if (report["pilot_mode"] == "normal" and stock_tx < 1
+                or report["pilot_mode"] != "normal" and stock_tx != 0):
+            raise Failure(f"{node.name} stock forwarding did not match {report['pilot_mode']} policy.")
+    time.sleep(60)
+    started = time.monotonic()
+    send(counter + 2)
+    wait_until(lambda: stats(target)["last"] == str(counter + 2),
+               "the signed control after stock traffic", timeout=deadline_s)
+    after_s = round(time.monotonic() - started, 2)
+    if during_s > deadline_s or after_s > deadline_s:
+        raise Failure("A signed control exceeded the continuity deadline.")
+    report["samples"].append({"type": "approved client during and after stock traffic",
+                              "duration_before_s": baseline_s, "duration_during_s": during_s, "duration_after_s": after_s,
+                              "stock_counters_before": before, "stock_counters_after": after})
 
 
 def check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats,
@@ -1832,6 +1888,8 @@ def main():
                         help="Run the public pilot with temporary local policy for this mode.")
     parser.add_argument("--pilot-peer-check", choices=("unknown", "revoke", "reboot", "restart"),
                         help="Check an unknown peer, active revocation, deny persistence, or clean restart recovery.")
+    parser.add_argument("--pilot-stock-check", action="store_true",
+                        help="Measure authorized pilot delivery during bounded stock private text.")
     parser.add_argument("--baseline", action="store_true",
                         help="Select the SaveMeshcore firmware profile for preflight or quiet measurement.")
     parser.add_argument("--baseline-report", type=Path, help="Use a prior SaveMeshcore quiet JSON report.")
@@ -1840,8 +1898,11 @@ def main():
     parser.add_argument("--isolated-rf", action="store_true",
                         help="Confirm legal settings and RF isolation and authorize temporary local bench settings.")
     args = parser.parse_args()
-    if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check) and args.suite != "public-pilot":
+    if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check
+            or args.pilot_stock_check) and args.suite != "public-pilot":
         parser.error("Pilot options require --suite public-pilot")
+    if args.pilot_stock_check and args.pilot_peer_check:
+        parser.error("Use a separate run for stock continuity and peer policy cases")
     if args.check_quiet_config and not args.preflight:
         parser.error("--check-quiet-config requires --preflight")
     if args.baseline and not (args.preflight or args.suite in ("quiet", "quiet-probe")):
@@ -1937,9 +1998,11 @@ def main():
                     stage = "RF"
                     report["isolated_rf"] = True
                     run_public_pilot(devices, report, config, reverse=args.pilot_reverse, mode=args.pilot_mode,
-                                     peer_check=args.pilot_peer_check)
+                                     peer_check=args.pilot_peer_check, stock_check=args.pilot_stock_check)
                     route = " → ".join(report["pilot_route"])
-                    if args.pilot_peer_check:
+                    if args.pilot_stock_check:
+                        reason = f"Authenticated forwarding continued during bounded stock traffic on {route}."
+                    elif args.pilot_peer_check:
                         reason = f"Peer policy check and restored authenticated handoff passed on {route}."
                     else:
                         reason = f"Signed client ingress and authenticated handoff passed on {route}."
