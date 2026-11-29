@@ -6,6 +6,8 @@ The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues
 
 First Alpha uses local policy entered on each repeater through the authorized admin CLI. Verify policy readback and reviewed manual onboarding. Automatic policy propagation, remote applied-policy confirmation, and peer snapshot onboarding are post-Alpha. [Manual policy procedure](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
 
+First Alpha also requires the authenticated Public pilot on the exact candidate. Record the pilot companion image hashes, two-repeater forwarding evidence, rejection after local revocation, and continued legitimate delivery. The stock ACTOR test and stock Normal compatibility checks remain required. [Pilot acceptance issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/92)
+
 Prepare the local bundle from the saved RAK 1W application DFU ZIP and ThinkNode M5 application BIN for the verified candidate.
 
 ```sh

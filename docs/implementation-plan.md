@@ -4,6 +4,8 @@ Build and flash development firmware as each feature lands. Formal native and fo
 
 First Alpha uses local policy entered and verified on each repeater through the authorized admin CLI. Automatic policy distribution, remote applied-policy confirmation, and onboarding from a peer move to the post-Alpha policy synchronization milestone. Validate manual onboarding alongside the existing physical bad-actor and legitimate-delivery checks. [Manual workflow](hardened-repeater-cli.md#first-alpha-manual-policy)
 
+First Alpha includes the authenticated Public group-text pilot with dedicated companion firmware. Keep ordinary stock traffic in Normal. The pilot uses manually installed full keys, original-author proofs that survive each hop, and authenticated directed repeater handoffs. [Protocol and acceptance plan](authenticated-messaging-plan.md)
+
 | Phase | Status | Scope |
 | --- | --- | --- |
 | Source baseline | VERIFIED | Pinned [SaveMeshcore snapshot](source-baseline.md) in the independent MeshCore Hardened repository. |
@@ -27,6 +29,7 @@ First Alpha uses local policy entered and verified on each repeater through the 
 | Peer onboarding | POST-ALPHA | An authenticated peer can supply a signed, scoped snapshot in bounded blocks. Verified staging preserves the forwarding hold. |
 | Verified onboarding activation | IN PROGRESS (RF validation pending) | First Alpha verifies revision-bound review and durable activation of manually entered policy. |
 | Optional room identity | VERIFIED (build) | Separate persistent room identity, signed contact export, and a read-only room adapter. It defaults off pending stock Android validation. |
+| Authenticated Public group-text pilot | TODO | Design, build, and validate the single-frame pilot on both managed repeaters and pilot companions. [MSHCHRD-84](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/84) |
 | RAK3401 development flash | VERIFIED | USB DFU completed. The repeater returned in application mode and responded to `rules status` with revision 0, open mode, and capacity for 24 records. |
 | Formal validation and release | IN PROGRESS | Host tests and initial four-device cases passed. The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) tracks the remaining exact-image RF matrix and stock Android checks. |
 
@@ -109,5 +112,6 @@ Use these initial thresholds for the controlled alpha bench. Confirm the packet 
 | Separate unaffected subnet | Meets the quiet Normal thresholds while the other subnet changes mode or experiences controlled abuse. |
 | Protected and Locked | Zero forwarded frames from the disallowed test classes or attributable banned keys. Verify intended stock exclusions, allowed attributable traffic, and unchanged policy on the unaffected subnet. |
 | Recovery and manual onboarding | Zero managed forwards before the reviewed manual policy commits. Validate the applied revision and return to quiet Normal thresholds after restoring Normal and clearing the controlled load. |
+| Authenticated Public pilot | Prove two managed hops, continued enrolled delivery, and rejection of traffic from a client or repeater after local revocation. Record exact image hashes, path and TX evidence, throughput and resource costs. |
 
 Record every attempted legitimate send in the delivery-rate denominator. Report latency for delivered messages. A same-class legacy spam test measures total class containment and documents any stock-message loss separately because the repeater has no verifiable sender to prioritize within that class.

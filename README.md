@@ -8,6 +8,8 @@ MeshCore Hardened is repeater firmware for LoRa MeshCore networks. It retains th
 
 **First Alpha uses manually configured policy.** Apply the same local policy commands through the authorized admin CLI on each repeater that needs them. Rule sharing, fleet mode propagation, and peer snapshot onboarding are post-Alpha. [First Alpha policy workflow](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
 
+**First Alpha also targets authenticated Public group text.** The pilot uses updated companion firmware and two managed repeaters. It retains the original author proof and authenticates each directed repeater handoff. Standard companions continue to use ordinary traffic in Normal. [Authenticated Public pilot plan](docs/authenticated-messaging-plan.md)
+
 > [!IMPORTANT]
 > A public-key blacklist can block a signed advertisement and restrict services addressed to this repeater. A stock private-channel text packet lacks a sender identity that a transit repeater can verify. In the bench run, the RAK3401 stopped forwarding the blacklisted M5's signed advert and continued forwarding its private group text. Use the channel filters, packet policies, and category budgets for traffic without a verifiable sender.
 
