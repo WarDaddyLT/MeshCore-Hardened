@@ -143,7 +143,7 @@ Use the same 16-byte secret in the stock app's private channel. The repeater rej
 
 ## First Alpha manual policy
 
-Keep a text copy of the intended CLI commands. Apply it line by line on each intended repeater over the authorized admin CLI and check each reply before continuing. Use USB for initial management access and when assigning a new subnet. For a joining repeater, complete the reviewed activation below after entering and checking the policy.
+Keep a text copy of the intended CLI commands. Apply it line by line on each intended standalone repeater over the authorized admin CLI and check each reply before continuing. Use USB for initial management access. The Alpha procedure leaves named subnet membership unset and uses the local mode on each repeater.
 
 For example, after replacing the placeholder with the full public key, apply the following on each repeater that should enforce these settings.
 
@@ -158,7 +158,7 @@ Verify each device with `rules status`, `filter`, the specific `rules traffic` q
 
 ## Shared policy
 
-Automatic policy sync and peer snapshot onboarding are post-Alpha. The [manual onboarding](#manual-onboarding) steps below apply to First Alpha.
+Named subnet management, manual subnet onboarding, and automatic policy sync are post-Alpha. The existing commands below document the development features.
 
 ```text
 rules domain <domain>

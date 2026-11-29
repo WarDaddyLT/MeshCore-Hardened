@@ -12,7 +12,7 @@ People use MeshCore to communicate. A legitimate user should still be able to se
 
 The managed network consists of the repeaters running Hardened. It may be the entire forwarding network or a segment of a wider MeshCore mesh. First Alpha preserves the stock MeshCore app and companion firmware for ordinary traffic in Normal. It also includes a single-frame authenticated Public group-text pilot that uses updated companion firmware and managed repeaters. Administrators may flash dedicated companion firmware for management. The repeaters enforce policy even when no administrator is online.
 
-First Alpha operators enter and verify local policy, enrolled client keys, and trusted repeater peers on each managed repeater through the authorized admin CLI. Automatic policy propagation and onboarding from a peer are post-Alpha milestones.
+First Alpha operators enter and verify local policy, enrolled client keys, and trusted repeater peers on each standalone managed repeater through the authorized admin CLI. Named subnet membership, subnet onboarding, and automatic policy propagation are post-Alpha milestones. Operators can still isolate an affected part of the network by applying local modes and rules to the relevant repeaters.
 
 ## Threats and remedies
 
