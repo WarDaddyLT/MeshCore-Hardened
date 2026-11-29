@@ -2,6 +2,7 @@
 #include "PolicyPeerSession.h"
 #include "ReceiveWork.h"
 #include "RuleStore.h"
+#include <helpers/AuthenticatedPublicFrame.h>
 
 namespace {
 class TestRandom : public mesh::RNG {
@@ -46,6 +47,47 @@ struct PolicyPair {
     ASSERT_TRUE(origin.commitOnboarding(origin.revision(), source));
   }
 };
+}
+
+TEST(HardenedPolicy, PublicPilotPreservesAuthorProofAndAuthenticatesDirectedHandoff) {
+  namespace pilot = mesh::authenticated_public;
+  TestRandom rng;
+  mesh::LocalIdentity client(&rng), ingress(&rng), relay(&rng);
+  uint8_t scope[pilot::ScopeSize] = {1, 2, 3};
+  uint8_t key[pilot::LinkKeySize] = {4, 5, 6};
+  uint8_t group[pilot::MaxGroupBodySize] = {pilot::PublicHash};
+  uint8_t ingressBytes[pilot::MaxFrameSize]{};
+  uint8_t handoffBytes[pilot::MaxFrameSize]{};
+  const uint8_t path[] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80};
+
+  const auto ingressLength = pilot::writeIngress(ingressBytes, sizeof ingressBytes, scope,
+      client, ingress, 9, 15, group, sizeof group);
+  ASSERT_EQ(ingressLength, 222u);
+  pilot::FrameView original;
+  ASSERT_TRUE(original.parse(ingressBytes, ingressLength));
+  EXPECT_EQ(original.stage(), pilot::Stage::Ingress);
+  EXPECT_EQ(original.authorReference(), 9u);
+  EXPECT_EQ(original.authorCounter(), 15u);
+  EXPECT_TRUE(pilot::verifyAuthor(original, scope, client, ingress));
+  EXPECT_FALSE(pilot::verifyAuthor(original, scope, client, relay));
+  EXPECT_FALSE(pilot::verifyLink(original, scope, ingress, relay, key));
+
+  const auto length = pilot::writeHandoff(handoffBytes, sizeof handoffBytes, original, path,
+      4, scope, ingress, relay, key, 7, 12);
+  ASSERT_EQ(length, 254u);
+  pilot::FrameView handoff;
+  ASSERT_TRUE(handoff.parse(handoffBytes, length));
+  EXPECT_EQ(handoff.stage(), pilot::Stage::Handoff);
+  EXPECT_EQ(handoff.pathEntries(), 4u);
+  EXPECT_EQ(handoff.linkReference(), 7u);
+  EXPECT_EQ(handoff.linkSequence(), 12u);
+  EXPECT_EQ(memcmp(original.signature(), handoff.signature(), SIGNATURE_SIZE), 0);
+  EXPECT_TRUE(pilot::verifyAuthor(handoff, scope, client, ingress));
+  EXPECT_TRUE(pilot::verifyLink(handoff, scope, ingress, relay, key));
+  EXPECT_FALSE(pilot::verifyLink(handoff, scope, relay, ingress, key));
+  EXPECT_FALSE(handoff.parse(handoffBytes, length - 1));
+  EXPECT_EQ(pilot::writeHandoff(handoffBytes, sizeof handoffBytes, original, path,
+      5, scope, ingress, relay, key, 7, 12), 0u);
 }
 
 TEST(HardenedPolicy, ReclaimsOnlyInactiveSlotBeforeStaging) {
