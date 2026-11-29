@@ -73,11 +73,12 @@ Use the [bench runner and report guide](scripts/hil/README.md). The existing `pu
 | C1, R1, and R2 in all three modes | **PASS** on repeater firmware `ade0541`. Six runs verified both directions with matching author counters, one handoff at the target, zero direct target admissions, and restored starting policy. |
 | C4 in all three modes | **PASS** on repeater firmware `ade0541`. Run `058da1808b7e4b6e97c253269cf43115` verified both repeaters forwarded in Normal, held stock group text in Protected and Locked, and resumed after Normal was restored. |
 | C6 | **Partial evidence on an earlier build.** An attributable client deny blocked the denied traffic while the legitimate control forwarded. The all-mode matrix and signed group-text revocation remain pending. |
-| R4 | **Partial evidence on an earlier build.** USB reboot preserved both repeater identities and saved settings. The authenticated session recovery matrix remains pending. |
+| R4 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters retained their identities and saved policy, then completed a fresh authenticated handoff after reboot. |
 | R5 in all three modes | **PASS** on repeater firmware `cd9c629`. The RAK refused setup from the ThinkNode without its local pilot peer binding. Each case restored the binding and then verified a trusted handoff. |
-| R6 | **Partial.** The RAK dropped the next directed handoff after a Normal-mode deny committed. The first run timed out during the restored-link control. |
+| R6 and R8 in all three modes | **PASS** on repeater firmware `cd9c629`. After the RAK committed the ThinkNode deny, the ThinkNode queued a fresh handoff and the RAK refused it without advancing its accepted counter. After removing the temporary rule, a fresh trusted session and handoff passed. |
+| R7 in all three modes | **PASS** on repeater firmware `cd9c629`. After reboot, the RAK read back the existing ThinkNode deny and refused a fresh directed handoff in each mode. A trusted handoff passed after cleanup. |
 | Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
-| C2, C3, C5, C7, C8, R3, R7, and full R8 | **Pending matrix evidence.** C3 additionally requires authenticated receiving-companion support. |
+| C2, C3, C5, C7, C8, and R3 | **Pending matrix evidence.** C3 additionally requires two pilot-capable companions on the bench. |
 | Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
 
 The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.
