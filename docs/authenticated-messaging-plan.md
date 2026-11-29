@@ -26,6 +26,38 @@ Provision trusted repeater neighbours separately from client enrollment. Establi
 
 The first-hop path idea supplies frame capacity for an explicitly versioned authentication envelope. A stock client sends zero first-hop path entries. After ingress verification, use the normal path field for two-byte routing entries. Define mixed-profile decoding and downgrade handling before implementation.
 
+## Packet and trust contract
+
+The pilot carries Public group text through directed links between standalone devices. The operator provisions the same pilot scope and the relevant full author and peer keys on each verifier. This scope identifies the allowed traffic for the pilot and needs no routing-region changes, subnet membership, or policy distribution service.
+
+| Receiver and input | Evidence required to process it | Result |
+| --- | --- | --- |
+| Designated ingress repeater receiving a pilot client frame | The author signature verifies against a locally enrolled full key. The signed scope, channel, purpose, freshness, and designated ingress match local policy. | Apply the client decision and forwarding budget. Retain the signed message and author proof. Add a directed handoff only for an eligible next neighbour. |
+| Managed repeater receiving a pilot handoff | The immediate sender is a locally trusted, non-revoked repeater. The link proof binds the whole protected body and this directed handoff. The original author signature and freshness independently pass the receiver's checks. | Apply both peer and author policy. Forward the unchanged author proof with a fresh link proof for the next hop. |
+| Capable client receiving the final pilot handoff | The final repeater link and the original author proof independently verify. The client checks its configured scope, enrolled author key, and replay state. | Deliver as authenticated pilot text. Treat ordinary stock reception separately. |
+| Any receiver receiving a stock group-text or group-data frame | The legacy channel check applies at the receiver where appropriate. No individual author evidence is available to pilot policy. | Normal retains its existing stock forwarding rules and budgets. Protected and Locked block unattributable stock transit, including messages on Public. |
+| Any receiver receiving a stock advert, management message or other stock class | The existing parser and class-specific authentication apply. | Keep existing local services and forwarding policy. A valid advert can introduce a key. Approval and proof for each pilot message remain necessary. |
+
+### Stage, identity, and signed inputs
+
+- **Format discriminator.** Use a distinct versioned group-text envelope. Give client ingress and directed handoff distinct frame stages. Limit pilot interpretation to supported Public text frames and directed routes. Reject unknown versions, invalid lengths, unsupported stages, and out-of-scope frames before normal group processing. Keep the legacy version on the existing path.
+- **Immutable author proof.** Bind a protocol discriminator, version, message purpose, Public channel identity, local pilot scope, designated ingress identity, author freshness, and exact encoded message body. The author signature must survive all routing changes. Resolve the full author and designated ingress identities using locally approved records. The final wire budget must account for any reference needed for an unambiguous lookup.
+- **Ingress binding.** A client enters through its designated repeater. A repeater receiving the client-stage frame must match that signed ingress identity to its own full key. This prevents a removed handoff from qualifying as a new client ingress at another repeater. Keep the designated ingress binding verifiable downstream. Failover requires an authorized binding change and a newly signed message.
+- **Directed handoff.** Use a distinct link authentication context, identify the immediate sender and intended receiver through the authenticated session, and bind link freshness, direction, the immutable author record, signature, and outgoing routing information. Validate the link proof against the current local peer grant. Routing hashes only select paths; the proof must bind the full peer identities through the session.
+- **No downgrade inside a managed route.** A pilot frame that fails any check ends at that receiver. Forwarding cannot rewrite it as ordinary Public text. Stock Normal continues to handle genuine legacy traffic under legacy rules. Export to a stock Public frame, independently verifiable repeater broadcast, and protected direct client-to-client messaging are outside the First Alpha pilot.
+
+### Receive and forwarding order
+
+1. Check the radio-frame size, version, stage, route encoding, destination, and configured pilot scope. Bound key and session lookup and apply fixed receive-work limits.
+2. For a directed handoff, check the current peer grant and verify the link proof before scheduling author signature verification. For a client-stage frame, check that this repeater is the designated ingress before scheduling the bounded author check.
+3. Verify the original author signature and check current local author policy. A deny takes precedence in every mode. Protected uses the configured 72-hour allowance for eligible probationary keys. Locked requires the explicit local allow decision. Existing type and category restrictions and airtime budgets still apply.
+4. Verify the relevant replay state and reserve the accepted freshness values before delivering or queuing the message. Allocate or advance replay state only for an authenticated identity or session. Keep authenticated replay decisions separate from legacy duplicate hints so an invalid frame cannot suppress a later valid one.
+5. For forwarding, select a configured next neighbour, enforce route and airtime bounds, and authenticate the outgoing route under that session. If proof, policy, replay state, route capacity, or session state is unavailable, drop the frame and record an aggregate reason.
+
+A revoked peer loses authority at each repeater where the operator has applied the local change, including for a session that was already active. A compromised trusted repeater can delay or drop traffic and can still occupy local RF airtime. Passing the neighbour check cannot supply the missing author proof or override the receiving repeater's current client ban.
+
+The canonical byte layout, replay persistence, and session freshness rules must be resolved under [enrollment and replay](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/87) and [frame budgeting](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/88). Prototype checks must cover valid ingress and two directed handoffs, mismatched ingress and peer grants, changed signed content, stale counters, alternate stages, unknown versions, scope mismatch, and legacy behavior in each mode. Acceptance requires the original author proof and directed route evidence on the exact images.
+
 ### Security and capacity tradeoffs
 
 - A trusted relay can drop or delay packets and interfere with local RF. Independent author verification lets each managed repeater reject an invalid author proof or a locally revoked client. Separate neighbour authentication lets it refuse or limit a repeater by its configured identity.
