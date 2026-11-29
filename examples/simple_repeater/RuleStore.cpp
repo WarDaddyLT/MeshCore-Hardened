@@ -462,40 +462,49 @@ bool RuleStore::commit() {
                       reinterpret_cast<const uint8_t*>(&_candidate), offsetof(Snapshot, digest));
   uint8_t digest[sizeof(_candidate.digest)];
   memcpy(digest, _candidate.digest, sizeof(digest));
-  _commit_stage = "staging-cleanup";
-  _commit_bytes = 0;
+  recordCommitStage("staging-cleanup");
   if (!removeIfPresent(_fs, Pending)) return false;
-  _commit_stage = "staging-open";
+  // The active sealed policy remains untouched. Reclaim the older inactive
+  // slot so a save can fit when the filesystem cannot hold three snapshots.
+  const bool reclaim = _ready && _active_slot >= 0
+      && verifySeal(_fs, Seals[_active_slot], decodeRevision(_state.revision));
+  if (reclaim) {
+    recordCommitStage("slot-reclaim");
+    if (!removeIfPresent(_fs, Seals[slot]) || !removeIfPresent(_fs, Files[slot])) return false;
+  }
+  recordCommitStage("staging-open");
   auto file = openWrite(_fs, Pending);
   if (!file) return false;
-  _commit_stage = "staging-write";
-  _commit_bytes = file.write(reinterpret_cast<const uint8_t*>(&_candidate), sizeof(_candidate));
+  const size_t written = file.write(reinterpret_cast<const uint8_t*>(&_candidate), sizeof(_candidate));
   file.close();
-  if (_commit_bytes != sizeof(_candidate)) return false;
-  _commit_stage = "staging-verify";
+  recordCommitStage("staging-write", written);
+  if (written != sizeof(_candidate)) return false;
+  recordCommitStage("staging-verify", written);
   if (!verifyCandidate(Pending, digest)) return false;
-  _commit_stage = "provision-marker";
+  recordCommitStage("provision-marker", written);
   if (!ensureMarker(_fs, Provisioned)) return false;
-  _commit_stage = "slot-cleanup";
-  if (!removeIfPresent(_fs, Seals[slot]) || !removeIfPresent(_fs, Files[slot])) return false;
-  _commit_stage = "install";
+  if (!reclaim) {
+    recordCommitStage("slot-cleanup", written);
+    if (!removeIfPresent(_fs, Seals[slot]) || !removeIfPresent(_fs, Files[slot])) return false;
+  }
+  recordCommitStage("install", written);
   if (!_fs->rename(Pending, Files[slot])) return false;
-  _commit_stage = "installed-verify";
+  recordCommitStage("installed-verify", written);
   if (!verifyCandidate(Files[slot], digest)) return false;
-  _commit_stage = "seal";
+  recordCommitStage("seal", written);
   if (!commitSeal(_fs, Seals[slot], decodeRevision(_candidate.revision))) return false;
 
   _state = _candidate;
   _active_slot = slot;
   _invalid_slots &= ~(1 << slot);
-  _commit_stage = "committed";
+  recordCommitStage("committed", written);
   return true;
 }
 
 void RuleStore::handleRecoveryCommand(const char* command, char* reply) {
   const char* arg;
-  if (savemesh::matchesValue(command, "storage")) {
 #if defined(NRF52_PLATFORM)
+  if (savemesh::matchesValue(command, "storage")) {
     unsigned long used = 0;
     _fs->_lockFS();
     auto* lfs = _fs->_getFS();
@@ -512,10 +521,12 @@ void RuleStore::handleRecoveryCommand(const char* command, char* reply) {
                static_cast<unsigned long>(blocks), used, static_cast<unsigned long>(blockSize));
       return;
     }
-#endif
     snprintf(reply, 150, "stage=%s written=%lu snapshot=%lu", _commit_stage,
              static_cast<unsigned long>(_commit_bytes), static_cast<unsigned long>(sizeof(Snapshot)));
-  } else if (savemesh::matchesValue(command, "recovery")) {
+    return;
+  }
+#endif
+  if (savemesh::matchesValue(command, "recovery")) {
     snprintf(reply, 150, "storage=%s forwarding=%s last=%lu", _ready ? "ready" : "recovery",
              transitAllowed() ? "available" : "held",
              static_cast<unsigned long>(decodeRevision(_state.revision)));

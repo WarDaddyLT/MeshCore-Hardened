@@ -48,6 +48,36 @@ struct PolicyPair {
 };
 }
 
+TEST(HardenedPolicy, ReclaimsOnlyInactiveSlotBeforeStaging) {
+  TestRandom rng;
+  mesh::LocalIdentity local(&rng);
+  MockFS fs;
+  RuleStore store;
+  store.begin(&fs, local);
+  ASSERT_EQ(command(store, local, rng, "rate 1"), "OK");
+  ASSERT_EQ(command(store, local, rng, "rate 2"), "OK");
+  ASSERT_TRUE(fs.exists("/hardened_rules_a"));
+  ASSERT_TRUE(fs.exists("/hardened_rules_b"));
+  const auto revision = store.revision();
+
+  fs.fail_writes = true;
+  EXPECT_EQ(command(store, local, rng, "rate 3"), "Err - rule storage write failed");
+  EXPECT_FALSE(fs.exists("/hardened_rules_a"));
+  EXPECT_FALSE(fs.exists("/hardened_rules_a_rev"));
+  EXPECT_TRUE(fs.exists("/hardened_rules_b"));
+  EXPECT_TRUE(fs.exists("/hardened_rules_b_rev"));
+  EXPECT_EQ(store.revision(), revision);
+
+  fs.fail_writes = false;
+  RuleStore reboot;
+  reboot.begin(&fs, local);
+  EXPECT_TRUE(reboot.transitAllowed());
+  EXPECT_EQ(reboot.unknownRate(), 2);
+  EXPECT_EQ(reboot.revision(), revision);
+  EXPECT_EQ(command(reboot, local, rng, "rate 3"), "OK");
+  EXPECT_EQ(reboot.revision(), revision + 1);
+}
+
 TEST(HardenedPolicy, AdminPermissionAndDenyPrecedenceAcrossModes) {
   TestRandom rng;
   mesh::LocalIdentity local(&rng), client(&rng);

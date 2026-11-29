@@ -194,8 +194,16 @@ private:
   bool _ready = false;
   bool _forwarding_hold = false;
   uint8_t _invalid_slots = 0;
+#if defined(NRF52_PLATFORM)
   const char* _commit_stage = "none";
   size_t _commit_bytes = 0;
+  void recordCommitStage(const char* stage, size_t bytes = 0) {
+    _commit_stage = stage;
+    _commit_bytes = bytes;
+  }
+#else
+  void recordCommitStage(const char*, size_t = 0) {}
+#endif
   uint64_t _freezeAnchor = 0;
   uint64_t _nextFreezeWrite = 0;
 
