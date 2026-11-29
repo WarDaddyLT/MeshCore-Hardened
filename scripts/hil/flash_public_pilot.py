@@ -43,13 +43,17 @@ def flash_admin(binding, image, nrfutil, digest):
     port = wait_for_admin(binding, bootloader=False, timeout=18)
     with serial.Serial(port.device, 1200, timeout=0.5, exclusive=True):
         time.sleep(0.2)
-    port = wait_for_admin(binding, bootloader=True, timeout=18)
-    command = [sys.executable, str(nrfutil), "dfu", "serial", "--package", str(image),
-               "--port", port.device, "--baudrate", "115200", "--singlebank"]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=110)
-    if result.returncode or "Device programmed." not in result.stdout:
-        raise Failure("E-ink application-only DFU did not report successful programming.")
-    wait_for_admin(binding, bootloader=False, timeout=18)
+    for _ in range(2):
+        port = wait_for_admin(binding, bootloader=True, timeout=18)
+        # The composite USB device enumerates before its DFU serial handler is ready.
+        time.sleep(3)
+        command = [sys.executable, str(nrfutil), "dfu", "serial", "--package", str(image),
+                   "--port", port.device, "--baudrate", "115200", "--singlebank"]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=110)
+        if result.returncode == 0 and "Device programmed." in result.stdout:
+            wait_for_admin(binding, bootloader=False, timeout=18)
+            return
+    raise Failure("E-ink application-only DFU did not acknowledge programming after two attempts.")
 
 
 def flash_r2(port, env, image, digest, tool):
