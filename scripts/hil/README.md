@@ -146,3 +146,20 @@ Run `./scripts/hil/bench.sh run --suite onboarding-peer --isolated-rf` with R1 a
 Run `./scripts/hil/bench.sh run --suite private-peer-onboarding --isolated-rf` on the private 2-byte fixture with both repeaters active, reciprocal trust and the R1 subnet publisher grant provisioned. The runner establishes the authenticated session if needed, restarts onboarding on R2, and tracks the signed snapshot transfer. It uses ordinary stock private group messages to check forwarding before the hold, after staging while transit is held, and after reviewed activation. The run queues no adverts and leaves R2 active with peer-sourced policy. A failed or incomplete transfer leaves R2 held for recovery and the report records what to inspect.
 
 `./scripts/hil/bench.sh run --all --isolated-rf` runs the cases compatible with an already active bench and records outstanding release coverage as skipped. Run the onboarding suites separately. The remaining ACL and filter matrix, physical partition testing, Android and room identity, signed neighbour notices, and the baseline comparison remain release work.
+
+## Isolated authenticated message pilot
+
+The pilot sends one signed client message to R1 over radio. R1 and R2 first establish a signed directed session. R1 verifies the original author, hands the unchanged proof to R2 with a new link tag, and R2 verifies both proofs. The ACTOR remains connected for fixture validation. The suite leaves the ACTOR firmware and inbox alone.
+
+Build only the three pilot applications, then use the existing private-only, direct-advert USB configuration.
+
+```sh
+pio run -e RAK_3401_public_pilot -e ThinkNode_M5_public_pilot -e WioTrackerL1Eink_public_pilot
+python scripts/hil/flash_public_pilot.py --config <private-config> \
+  --output-config <private-pilot-config> --commit <full-build-commit> \
+  --nrfutil <adafruit-nrfutil.py> --esptool <esptool.py> --isolated-rf
+./scripts/hil/bench.sh run --suite public-pilot --isolated-rf \
+  --config <private-pilot-config> --report <report-path>
+```
+
+The pilot build is USB-only on the e-ink. It uses direct pilot frames with the authenticated Public wire profile and encrypts the bench message with the saved private test channel key. Each run provisions a fresh random scope and one author and peer per repeater. It clears the volatile pilot state at the end. Keep the topology and USB bench isolated. The report distinguishes the R1 ingress from the R2 handoff and includes the configured build hashes. Production enrollment, durable author replay state, and an authenticated receiving companion remain separate work.

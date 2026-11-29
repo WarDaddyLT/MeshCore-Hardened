@@ -501,6 +501,9 @@ bool MyMesh::shouldDropByRate(const mesh::Packet* packet, forward_traffic::Budge
 }
 
 bool MyMesh::admitReceivedPacket(const mesh::Packet* packet) {
+#ifdef MESHCORE_PUBLIC_PILOT
+  if (packet->getPayloadVer() == PAYLOAD_VER_2) return true;
+#endif
   if (receive_work::validFrame(*packet)) return true;
   ++_frame_drops;
   return false;
@@ -639,6 +642,7 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
 
 #ifdef WITH_BRIDGE
 bool MyMesh::shouldExportToBridge(mesh::Packet* packet) {
+  if (packet->getPayloadVer() != PAYLOAD_VER_1) return false;
   if (_prefs.disable_fwd || !_rules.transitAllowed() || !admitReceivedPacket(packet)
       || shouldDropByFilter(packet)) return false;
   if (_rules.strictTransit() && packet->getPayloadType() != PAYLOAD_TYPE_ADVERT) return false;
@@ -691,6 +695,12 @@ uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
 }
 
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
+#ifdef MESHCORE_PUBLIC_PILOT
+  if (pkt->getPayloadVer() == PAYLOAD_VER_2) {
+    if (pkt->received_over_radio) receivePilot(*pkt);
+    return ACTION_RELEASE;
+  }
+#endif
   if (!pkt->received_over_radio && !admitReceivedPacket(pkt)) return ACTION_RELEASE;
   if (pkt->getRouteType() == ROUTE_TYPE_TRANSPORT_FLOOD) {
     recv_pkt_region = region_map.findMatch(pkt, REGION_DENY_FLOOD);
@@ -1775,6 +1785,9 @@ void MyMesh::handleFilterCommand(const char* name, const char* arg, uint8_t& set
 
 void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply,
                            const ClientInfo* client, bool ethernet) {
+#ifdef MESHCORE_PUBLIC_PILOT
+  if (!ethernet && !client && sender_timestamp == 0 && pilotCommand(command, reply)) return;
+#endif
   if (ethernet) {
     while (*command == ' ') ++command;
     if (matchesValue(command, "ver") || matchesValue(command, "board")) {

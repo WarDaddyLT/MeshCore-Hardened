@@ -1479,6 +1479,62 @@ REMAINING = ("remaining ACL cases", "complete filter regression", "physical part
 FLOOD_ADVERT_SUITES = {"actor", "filtering", "security", "shared", "onboarding-manual", "onboarding-peer"}
 
 
+def run_public_pilot(devices, report, config):
+    report["quiet_fixture"] = quiet_fixture(devices, config)
+    r1, r2, admin = (devices[role] for role in ("R1", "R2", "ADMIN"))
+    active_scope = token_hex(16)
+    reference = struct.pack("<I", 1)
+    author = reference.hex() + admin.key + r1.key
+    touched = []
+    def stats(device):
+        return read_pinned_repeater(device, config, report, lambda entry: pairs(entry.cli("pilot stats")))
+
+    def wait_until(check, description, timeout=90):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if check():
+                return
+            time.sleep(2)
+        raise Failure(f"Timed out waiting for {description}.")
+
+    try:
+        for node, peer in ((r1, r2), (r2, r1)):
+            if "session" not in stats(node):
+                raise Skip(f"{node.name} does not expose the Public pilot firmware.")
+            touched.append(node)
+            for command in ("pilot stop", f"pilot scope {active_scope}", f"pilot peer {peer.key}",
+                            f"pilot author {author}"):
+                if node.cli(command) != "OK":
+                    raise Failure(f"{node.name} did not accept the local pilot configuration.")
+        if r1.cli("pilot connect") != "OK":
+            raise Failure("R1 did not queue pilot session setup.")
+        wait_until(lambda: all(stats(node)["session"] == "1" for node in (r1, r2)), "both authenticated peers")
+        report["samples"].append({"type": "directed peer setup", "R1": "authenticated", "R2": "authenticated"})
+
+        counter = int(time.time())
+        payload = (bytes((0xf0, config["bench_channel_slots"]["ADMIN"]))
+                   + bytes.fromhex(active_scope + r1.key) + reference
+                   + struct.pack("<I", counter) + b"HIL authenticated pilot")
+        admin.request(payload, 0)
+        wait_until(lambda: stats(r2)["last"] == str(counter), "the R2 authenticated receipt")
+        origin, target = stats(r1), stats(r2)
+        if (origin["last"] != str(counter) or origin["ingress"] != "1" or origin["queued"] != "1"
+                or origin["handoff"] != "0" or target["ingress"] != "0" or target["handoff"] != "1"):
+            raise Failure("The repeaters did not confirm distinct client ingress and directed handoff.")
+        report["samples"].append({"type": "authenticated client ingress and directed handoff",
+                                  "R1": origin, "R2": target})
+    finally:
+        for node in touched:
+            try:
+                if node.cli("pilot stop") != "OK":
+                    raise Failure("pilot stop rejected")
+                report["cleanup"][node.name] = "pilot stopped"
+            except (Failure, OSError, serial.SerialException):
+                report["cleanup"][node.name] = "pilot stop unconfirmed"
+    if any(status != "pilot stopped" for status in report["cleanup"].values()):
+        raise Failure("The pilot cleanup could not be confirmed.")
+
+
 def run_scenarios(devices, report, selected, direct_adverts_only=False, private_channel_only=False):
     for name in selected:
         result = {"name": name, "samples": [], "temporary_rules": {}, "cleanup": {}}
@@ -1512,7 +1568,7 @@ def main():
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
     actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot",
                                             "private-modes", "private-onboarding", "private-peer-onboarding",
-                                            "storage-usb", "identity"))
+                                            "storage-usb", "identity", "public-pilot"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1613,6 +1669,13 @@ def main():
                         run_private_onboarding(devices, report, config)
                         reason = "R2 held transit across reboot and forwarded after a reviewed commit."
                     report.update(status="PASS", reason=reason)
+                elif args.suite == "public-pilot":
+                    if not args.isolated_rf:
+                        raise Skip("The Public pilot requires the isolated private bench.")
+                    stage = "RF"
+                    report["isolated_rf"] = True
+                    run_public_pilot(devices, report, config)
+                    report.update(status="PASS", reason="Signed client ingress and authenticated R1-to-R2 handoff passed.")
                 elif args.suite == "private-modes":
                     if not args.isolated_rf:
                         raise Skip("Private mode trials require the isolated RF fixture.")

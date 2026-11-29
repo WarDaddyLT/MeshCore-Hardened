@@ -2,7 +2,7 @@
 #include "PolicyPeerSession.h"
 #include "ReceiveWork.h"
 #include "RuleStore.h"
-#include <helpers/AuthenticatedPublicFrame.h>
+#include <helpers/AuthenticatedPublicSession.h>
 
 namespace {
 class TestRandom : public mesh::RNG {
@@ -88,6 +88,32 @@ TEST(HardenedPolicy, PublicPilotPreservesAuthorProofAndAuthenticatesDirectedHand
   EXPECT_FALSE(handoff.parse(handoffBytes, length - 1));
   EXPECT_EQ(pilot::writeHandoff(handoffBytes, sizeof handoffBytes, original, path,
       5, scope, ingress, relay, key, 7, 12), 0u);
+}
+
+TEST(HardenedPolicy, PublicPilotPeersAgreeOnDirectionalSessions) {
+  namespace pilot = mesh::authenticated_public;
+  TestRandom rng;
+  mesh::LocalIdentity r1(&rng), r2(&rng);
+  pilot::Session initiator, responder;
+  uint8_t scope[pilot::ScopeSize] = {1};
+  uint8_t first[pilot::TokenSize] = {1, 0, 0, 0, 1};
+  uint8_t second[pilot::TokenSize] = {2, 0, 0, 0, 1};
+  uint8_t challenge[pilot::SetupSize], response[pilot::SetupSize], confirm[pilot::SetupSize];
+  ASSERT_EQ(initiator.begin(challenge, scope, r1, r2, first, 1), pilot::SetupSize);
+  ASSERT_EQ(responder.receive(response, challenge, sizeof challenge, scope, r2, r1, second, 2), pilot::SetupSize);
+  ASSERT_EQ(initiator.receive(confirm, response, sizeof response, scope, r1, r2, nullptr, 3), pilot::SetupSize);
+  EXPECT_FALSE(initiator.active());
+  initiator.queued(true, 4);
+  EXPECT_EQ(responder.receive(response, confirm, sizeof confirm, scope, r2, r1, nullptr, 5), 0u);
+  ASSERT_TRUE(initiator.active());
+  ASSERT_TRUE(responder.active());
+  EXPECT_EQ(initiator.txRef(), responder.rxRef());
+  EXPECT_EQ(initiator.rxRef(), responder.txRef());
+  EXPECT_EQ(memcmp(initiator.txKey(), responder.rxKey(), pilot::LinkKeySize), 0);
+  EXPECT_NE(memcmp(initiator.txKey(), initiator.rxKey(), pilot::LinkKeySize), 0);
+  EXPECT_TRUE(responder.canReceive(1));
+  responder.received(1);
+  EXPECT_FALSE(responder.canReceive(1));
 }
 
 TEST(HardenedPolicy, ReclaimsOnlyInactiveSlotBeforeStaging) {

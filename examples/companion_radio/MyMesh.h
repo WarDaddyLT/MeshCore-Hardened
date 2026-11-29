@@ -121,6 +121,11 @@ public:
 
   void loop();
   void handleCmdFrame(size_t len);
+#ifdef MESHCORE_PUBLIC_PILOT
+private:
+  uint32_t _pilotCounter = 0;
+public:
+#endif
   bool advert();
   void enterCLIRescue();
 

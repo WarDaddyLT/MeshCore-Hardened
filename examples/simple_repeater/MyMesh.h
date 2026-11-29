@@ -45,6 +45,9 @@
 #include "DeviceActivity.h"
 #include "CliParse.h"
 #include "PolicyPeerSession.h"
+#ifdef MESHCORE_PUBLIC_PILOT
+#include <helpers/AuthenticatedPublicSession.h>
+#endif
 
 #ifdef WITH_BRIDGE
 extern AbstractBridge* bridge;
@@ -368,6 +371,19 @@ protected:
 #endif
 
   mesh::DispatcherAction onRecvPacket(mesh::Packet* pkt) override;
+#ifdef MESHCORE_PUBLIC_PILOT
+  mesh::authenticated_public::Session _pilotSession;
+  mesh::Identity _pilotPeer, _pilotAuthor, _pilotIngress;
+  uint8_t _pilotScope[mesh::authenticated_public::ScopeSize]{};
+  bool _pilotPeerSet = false, _pilotAuthorSet = false;
+  uint32_t _pilotReference = 0, _pilotLast = 0, _pilotEpoch = 0, _pilotToken = 0;
+  unsigned long _pilotIngressCount = 0, _pilotHandoffCount = 0, _pilotQueued = 0;
+  receive_work::Budget _pilotReceive{1500, 4};
+  bool pilotToken(uint8_t* token);
+  bool queuePilot(const uint8_t* frame, size_t length, bool forwarding);
+  bool pilotCommand(const char* command, char* reply);
+  void receivePilot(const mesh::Packet& packet);
+#endif
 
   void onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const mesh::Identity& sender, uint8_t* data, size_t len) override;
   int searchPeersByHash(const uint8_t* hash) override;
