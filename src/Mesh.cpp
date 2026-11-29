@@ -39,6 +39,9 @@ int Mesh::searchChannelsByHash(const uint8_t* hash, GroupChannel channels[], int
 }
 
 DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
+#ifdef MESHCORE_PUBLIC_PILOT
+  if (pkt->getPayloadVer() != PAYLOAD_VER_1) return ACTION_RELEASE;
+#endif
   if (pkt->isRouteDirect() && pkt->getPayloadType() == PAYLOAD_TYPE_TRACE) {
     if (pkt->path_len < MAX_PATH_SIZE && pkt->payload_len >= 9) {
       uint8_t i = 0;

@@ -5,6 +5,9 @@
 #include <WiFi.h>
 #endif
 #include <Mesh.h>
+#ifdef MESHCORE_PUBLIC_PILOT
+#include <helpers/AuthenticatedPublicFrame.h>
+#endif
 
 #define CMD_APP_START                 1
 #define CMD_SEND_TXT_MSG              2
@@ -1053,6 +1056,61 @@ void MyMesh::startInterface(BaseSerialInterface &serial) {
 }
 
 void MyMesh::handleCmdFrame(size_t len) {
+#ifdef MESHCORE_PUBLIC_PILOT
+  if (cmd_frame[0] == 0xf0) {
+    namespace pilot = mesh::authenticated_public;
+    // Private channel slot, scope, ingress key, author reference, counter, text.
+    constexpr size_t ScopeOffset = 2;
+    constexpr size_t TextOffset = ScopeOffset + pilot::ScopeSize + PUB_KEY_SIZE + 8;
+    constexpr char Alias[] = "Bench Client A: ";
+    constexpr size_t MaxText = 139 - (sizeof Alias - 1);
+    if (len <= TextOffset || len > TextOffset + MaxText
+        || mesh::Utils::isZeroes(cmd_frame + ScopeOffset, pilot::ScopeSize)
+        || mesh::Utils::isZeroes(cmd_frame + ScopeOffset + pilot::ScopeSize, PUB_KEY_SIZE)) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+    const auto* scope = cmd_frame + ScopeOffset;
+    const auto* ingress = scope + pilot::ScopeSize;
+    const auto* fields = ingress + PUB_KEY_SIZE;
+    const auto counter = pilot::readCounter(fields + 4);
+    if (!counter || counter <= _pilotCounter) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+    const uint8_t publicKey[] = {
+        0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a,
+        0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72};
+    ChannelDetails channel;
+    if (!getChannel(cmd_frame[1], channel)
+        || mesh::Utils::isZeroes(channel.channel.secret, sizeof publicKey)
+        || memcmp(channel.channel.secret, publicKey, sizeof publicKey) == 0) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+    uint8_t plaintext[144]{};
+    pilot::writeCounter(plaintext, getRTCClock()->getCurrentTimeUnique());
+    plaintext[4] = TXT_TYPE_PLAIN;
+    memcpy(plaintext + 5, Alias, sizeof Alias - 1);
+    memcpy(plaintext + 5 + sizeof Alias - 1, cmd_frame + TextOffset, len - TextOffset);
+    uint8_t group[pilot::MaxGroupBodySize] = {pilot::PublicHash};
+    const auto groupSize = 1 + mesh::Utils::encryptThenMAC(channel.channel.secret, group + 1, plaintext,
+        5 + sizeof Alias - 1 + len - TextOffset);
+    uint8_t wire[pilot::MaxFrameSize];
+    const auto size = pilot::writeIngress(wire, sizeof wire, scope, self_id, mesh::Identity(ingress),
+        pilot::readCounter(fields), counter, group, groupSize);
+    auto* pkt = size ? obtainNewPacket() : nullptr;
+    if (!pkt || !tryParsePacket(pkt, wire, size)) {
+      if (pkt) releasePacket(pkt);
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+    _pilotCounter = counter;
+    sendPacket(pkt, 1, 0);
+    writeOKFrame();
+    return;
+  }
+#endif
   if (cmd_frame[0] == CMD_DEVICE_QUERY && len >= 2) { // sent when app establishes connection
     app_target_ver = cmd_frame[1];                    // which version of protocol does app understand
 

@@ -1,4 +1,7 @@
 #include "Dispatcher.h"
+#ifdef MESHCORE_PUBLIC_PILOT
+#include <helpers/AuthenticatedPublicSession.h>
+#endif
 
 #if MESH_PACKET_LOGGING
   #include <Arduino.h>
@@ -151,6 +154,23 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
   int i = 0;
 
   pkt->header = raw[i++];
+#ifdef MESHCORE_PUBLIC_PILOT
+  namespace pilot = authenticated_public;
+  if (pkt->header == pilot::TextHeader || pkt->header == pilot::ControlHeader) {
+    pilot::FrameView text;
+    const bool valid = pkt->header == pilot::TextHeader
+        ? text.parse(raw, len)
+        : len == pilot::SetupSize && raw[1] == pilot::TwoBytePath;
+    if (!valid) return false;
+    pkt->path_len = raw[1];
+    const auto pathSize = pkt->getPathByteLen();
+    memcpy(pkt->path, raw + 2, pathSize);
+    pkt->payload_len = len - 2 - pathSize;
+    memcpy(pkt->payload, raw + 2 + pathSize, pkt->payload_len);
+    pkt->transport_codes[0] = pkt->transport_codes[1] = 0;
+    return true;
+  }
+#endif
   if (pkt->getPayloadVer() > PAYLOAD_VER_1) {
     MESH_DEBUG_PRINTLN("%s Dispatcher::checkRecv(): unsupported packet version", getLogDateTime());
     return false;
@@ -180,7 +200,7 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
   memcpy(pkt->path, &raw[i], path_byte_len); i += path_byte_len;
 
   pkt->payload_len = len - i;  // payload is remainder
-  if (pkt->payload_len > sizeof(pkt->payload)) {
+  if (pkt->payload_len > MAX_PACKET_PAYLOAD) {
     MESH_DEBUG_PRINTLN("%s Dispatcher::checkRecv(): packet payload too big, payload_len=%d", getLogDateTime(), (uint32_t)pkt->payload_len);
     return false;
   }
@@ -386,7 +406,13 @@ void Dispatcher::releasePacket(Packet* packet) {
 }
 
 void Dispatcher::sendPacket(Packet* packet, uint8_t priority, uint32_t delay_millis) {
-  if (!Packet::isValidPathLen(packet->path_len) || packet->payload_len > MAX_PACKET_PAYLOAD) {
+  size_t maxPayload = MAX_PACKET_PAYLOAD;
+#ifdef MESHCORE_PUBLIC_PILOT
+  if (packet->header == authenticated_public::TextHeader
+      || packet->header == authenticated_public::ControlHeader) maxPayload = sizeof packet->payload;
+#endif
+  if (!Packet::isValidPathLen(packet->path_len) || packet->payload_len > maxPayload
+      || packet->getRawLength() > MAX_TRANS_UNIT) {
     MESH_DEBUG_PRINTLN("%s Dispatcher::sendPacket(): ERROR: invalid packet... path_len=%d, payload_len=%d", getLogDateTime(), (uint32_t) packet->path_len, (uint32_t) packet->payload_len);
     _mgr->free(packet);
   } else {

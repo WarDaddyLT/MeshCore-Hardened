@@ -47,7 +47,11 @@ public:
   uint16_t payload_len, path_len;
   uint16_t transport_codes[2];
   uint8_t path[MAX_PATH_SIZE];
+#ifdef MESHCORE_PUBLIC_PILOT
+  uint8_t payload[MAX_TRANS_UNIT - 2];
+#else
   uint8_t payload[MAX_PACKET_PAYLOAD];
+#endif
   int8_t _snr;
   bool received_over_radio = false;
 
