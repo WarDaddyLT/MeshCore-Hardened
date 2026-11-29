@@ -157,6 +157,32 @@ TEST(HardenedPolicy, PeerSnapshotAndRevocationKeepTransitHeld) {
   EXPECT_TRUE(reboot.transitAllowed());
 }
 
+TEST(HardenedPolicy, FailedManualActivationKeepsTransitHeldAcrossReboot) {
+  TestRandom rng;
+  mesh::LocalIdentity local(&rng);
+  MockFS fs;
+  RuleStore store;
+  store.begin(&fs, local);
+  ASSERT_TRUE(store.setScope(RuleStore::Subnet, "bench"));
+  ASSERT_TRUE(store.onboarding());
+  const auto revision = store.revision();
+
+  fs.fail_writes = true;
+  EXPECT_FALSE(store.commitOnboarding(revision, local));
+  EXPECT_EQ(store.revision(), revision);
+  EXPECT_FALSE(store.transitAllowed());
+
+  fs.fail_writes = false;
+  RuleStore reboot;
+  reboot.begin(&fs, local);
+  EXPECT_TRUE(reboot.onboarding());
+  EXPECT_FALSE(reboot.transitAllowed());
+  EXPECT_EQ(reboot.revision(), revision);
+  ASSERT_TRUE(reboot.commitOnboarding(revision, local));
+  EXPECT_TRUE(reboot.transitAllowed());
+  EXPECT_EQ(reboot.revision(), revision + 1);
+}
+
 TEST(HardenedPolicy, SubnetScopeAndLocalModePrecedence) {
   PolicyPair pair;
   ASSERT_NO_FATAL_FAILURE(pair.provision());
