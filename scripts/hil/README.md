@@ -173,6 +173,8 @@ Use `--pilot-peer-check unknown` to require a refusal when the pilot peer has no
 
 Use `--pilot-peer-check restart` to verify both repeaters retain their policy and establish a fresh session after reboot. Use `--pilot-peer-check reboot` to keep a temporary peer deny through a receiving repeater reboot and verify refusal over LoRa in each operating mode before restoring the policy.
 
+Use `--pilot-mixed-mode --pilot-mode protected` or `--pilot-mixed-mode --pilot-mode locked` to keep the sending repeater in Normal while testing the receiving repeater's independent client policy. The recipient repeater must start with the pilot author unlisted. The runner verifies the negative observation and repeats the authenticated handoff after committing a temporary local allow.
+
 Use `--pilot-stock-check` with the stock OLED to measure signed forwarding before, during, and after two ordinary stock private-channel messages. All three signed controls must arrive within 45 seconds each. The runner records per-repeater stock RX/TX deltas and leaves both companion inboxes alone.
 
 Run `bench.sh run --suite admin-return --isolated-rf --config <config> --report <report>` with the USB e-ink pilot build and pinned repeater contacts. The runner temporarily approves the pinned e-ink key as admin if needed and sends one read-only stock MeshCore `rules status` command per repeater and mode. A temporary USB capture accepts the first matching RF reply from the pinned repeater and clears after each check. The runner compares it with the USB status, leaves the ordinary companion inbox alone, and verifies restoration of the starting modes and ACL permissions.
