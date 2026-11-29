@@ -21,6 +21,8 @@ AI-assisted implementation was subject to human direction, review, correction, a
 
 ## Contents
 
+- [Physical LoRa test matrix and results](TESTS.MD)
+
 - [Install and configure](#install-and-configure)
 - [What the repeater does with a packet](#what-the-repeater-does-with-a-packet)
 - [Base filters and enforced settings](#base-filters-and-enforced-settings)
