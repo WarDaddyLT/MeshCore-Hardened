@@ -17,6 +17,10 @@ on:
         description: Publish the finished candidate as a GitHub prerelease (default branch only)
         type: boolean
         default: false
+      attach_candidate_files:
+        description: Attach individual firmware files from an existing candidate release (default branch only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,6 +31,7 @@ concurrency:
 
 jobs:
   prepare:
+    if: '!inputs.attach_candidate_files'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -267,6 +272,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: meshcore-firmware-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.commit }}
@@ -327,6 +335,53 @@ jobs:
             jq -e --arg name "${file#./}" --argjson size "$(stat -c %s "$file")" \
               'any(.assets[]; .name == $name and .size == $size)' <<< "$uploaded" > /dev/null
           done
+          python3 "$GITHUB_WORKSPACE/scripts/upload_release_firmware.py" \
+            --version "$VERSION" --revision "$SOURCE_COMMIT" --manifest "$assets/FIRMWARE-SHA256SUMS.txt" \
+            "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate-pilot"
           gh release edit "$VERSION" --draft=false --prerelease --latest=false
           gh release view "$VERSION" --json url,isDraft,isPrerelease \
             --jq 'select(.isPrerelease and (.isDraft | not)) | .url' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  attach-candidate-files:
+    if: inputs.attach_candidate_files
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Attach verified firmware to the published candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.candidate_version }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          PUBLISH_CANDIDATE: ${{ inputs.publish_candidate }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -o pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" || -n "$RELEASE_TAG" || "$PUBLISH_CANDIDATE" == true ||
+                ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-hardened-alpha-rc[1-9][0-9]*$ ]]; then
+            echo 'Select the default branch and enter only the existing candidate version.' >&2
+            exit 1
+          fi
+          commit=$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq 'select(.object.type == "commit") | .object.sha')
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          gh release view "$VERSION" --json isDraft,isPrerelease,isImmutable,body | jq -e \
+            --arg marker "<!-- Source commit: $commit -->" \
+            '.isPrerelease and (.isDraft | not) and (.isImmutable | not) and (.body | startswith($marker))' > /dev/null
+
+          cd "$RUNNER_TEMP"
+          standard="meshcore-standard-$VERSION.zip"
+          pilot="meshcore-isolated-pilot-$VERSION.zip"
+          gh release download "$VERSION" -p "$standard" -p "$pilot" -p SHA256SUMS.txt
+          for archive in "$standard" "$pilot"; do
+            awk -v file="$archive" '$2 == file || $2 == "./" file' SHA256SUMS.txt | sha256sum -c -
+          done
+          unzip -q "$standard" -d standard
+          unzip -q "$pilot" -d pilot
+          grep -Fx "Source commit: $commit" standard/BUILD.txt
+          grep -Fx "Source commit: $commit" pilot/BUILD.txt
+          python3 "$GITHUB_WORKSPACE/scripts/upload_release_firmware.py" \
+            --version "$VERSION" --revision "$commit" --manifest "$RUNNER_TEMP/FIRMWARE-SHA256SUMS.txt" standard pilot
