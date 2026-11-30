@@ -173,6 +173,10 @@ Use `--pilot-peer-check unknown` to require a refusal when the pilot peer has no
 
 Use `--pilot-peer-check restart` to verify both repeaters retain their policy and establish a fresh session after reboot. Use `--pilot-peer-check reboot` to keep a temporary peer deny through a receiving repeater reboot and verify refusal over LoRa in each operating mode before restoring the policy.
 
+Use `--pilot-mixed-mode --pilot-mode protected` or `--pilot-mixed-mode --pilot-mode locked` to keep the sending repeater in Normal while testing the receiving repeater's independent client policy. The recipient repeater must start with the pilot author unlisted. The runner verifies the negative observation and repeats the authenticated handoff after committing a temporary local allow.
+
+Use `--pilot-stock-check` with the stock OLED to measure signed forwarding before, during, and after two ordinary stock private-channel messages. All three signed controls must arrive within 45 seconds each. The runner records per-repeater stock RX/TX deltas and leaves both companion inboxes alone.
+
 ### Authenticated receiving companion
 
 Build the two repeater pilot environments and the pilot companion environment for each endpoint. The OLED target is `WioTrackerL1_public_pilot`. In a dedicated isolated fixture, pin the second pilot companion in the recipient slot represented by `ACTOR` and record its built image hash. Keep the stock actor fixture available for stock and admission cases.
