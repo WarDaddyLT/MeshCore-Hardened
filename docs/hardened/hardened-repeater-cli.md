@@ -6,6 +6,21 @@ The existing MeshCore repeater CLI and SaveMeshcore filter commands are availabl
 
 The MeshCore USB web configurator's **Access control** panel uses the same `get acl` and `setperm` commands as the serial console. Use that panel or `setperm <64-hex-public-key> 3` over USB to approve a key directly. An enrolled key can use stock repeater login with an empty password where the client permits it.
 
+*Approved operators can inspect the ACL before and after a change.*
+
+```mermaid
+sequenceDiagram
+  accTitle: Approved operators can inspect the ACL before and after a change
+  participant O as USB operator
+  participant R as Repeater
+  participant A as Approved companion
+  O->>R: Approve the full key
+  O->>R: Read back the ACL
+  A->>R: Authenticate using stock repeater login
+  R-->>A: Apply the current ACL role
+  O->>R: Revoke the key when required
+```
+
 Normal mode allows the stock remote login to enroll or promote a key through a configured admin password. Use `password <new-password>` to set it or `password` with no argument to clear it. Fresh installs have no admin password configured. Protected, Locked, and a temporary enrollment freeze block password-based enrollment or promotion. Previously enrolled administrators can still authenticate in all modes. Guest login follows its own permissions and freeze checks. [Physical C8 results](alpha-test-report.md)
 
 Use `get acl` on USB to review installed roles and `setperm <64-hex-public-key> 0` to revoke an entry. An unambiguous byte-aligned prefix also works for revocation. In Normal, rotate or clear the enrollment password if a revoked operator knows it.
@@ -15,6 +30,18 @@ The first ACL change copies the existing roles into the repeater's versioned ACL
 The unauthenticated Ethernet console exposes only `eth.status`, `ver`, and `board`. Manage the repeater through USB or the authenticated mesh CLI.
 
 ## Persistent rules
+
+*Local and shared deletions have different storage consequences.*
+
+```mermaid
+flowchart TD
+  accTitle: Local and shared deletions have different storage consequences
+  A["Authorized rule change"] --> B["Save and read back alternate snapshot"]
+  B --> C["Activate policy with persistent rule ID"]
+  C --> D{"Delete rule by ID"}
+  D -->|Local| E["Slot can be reused"]
+  D -->|Shared at origin| F["Retain deletion for convergence"]
+```
 
 ```text
 rules status
@@ -43,6 +70,19 @@ Normal is the default mode. It forwards stock traffic subject to the configured 
 
 Use `rules mode protected` to stop unattributable transit, including stock group messages and ordinary direct packets whose source the repeater cannot verify. The repeater continues to accept locally authenticated management for approved keys. Password-based enrollment and unauthenticated discovery replies are disabled. A policy update can relay after the existing peer, signature, and scope checks succeed.
 
+*Fresh, eligible adverts and unattributable transit take different paths.*
+
+```mermaid
+flowchart TD
+  accTitle: Fresh, eligible adverts and unattributable transit take different paths
+  I["Protected transit candidate"] --> A{"Verified fresh eligible advert?"}
+  A -->|Unattributable| D["Drop transit"]
+  A -->|Approved key| Q["Other forwarding limits still apply"]
+  A -->|Eligible unknown key| N["Create probation at zero"]
+  N --> S["Save entry before forwarding"]
+  S --> L["Uptime advances allowance within shared limits"]
+```
+
 Signed client and repeater adverts from approved keys can still pass subject to the ordinary forwarding limits. A fresh, verified RF advert from an unknown key starts probation at zero. The fraction of eligible adverts that may be forwarded grows linearly with elapsed uptime, reaching one-third at 24 hours, two-thirds at 48 hours, and the full probation allowance at 72 hours. An unattributable message never inherits the advert's identity. Each probation key gets at most six eligible candidates per signed minute. While the key is still on probation, admitted adverts also share six forwarding opportunities per minute. The ordinary airtime, queue and packet policies apply throughout.
 
 The repeater tracks up to 12 probation keys and reuses entries resolved by an administrator allow or deny. Freshness requires a synchronized repeater clock. Forwarding credit comes from monotonic uptime, so time offline or an adjustment to the wall clock does not fast-forward probation. New entries are saved in batches with at least a minute between writes and can forward only after their first successful save. Progress checkpoints are 15 minutes apart. A reboot can discard unsaved progress. A new key starts over. Use `rules device <role> <key>` to read whole hours remaining and `rules drops` to inspect probation drops.
@@ -52,6 +92,17 @@ When an admin enters Protected, the repeater discards packets still queued for t
 ### Locked mode and the enrollment freeze
 
 Use `rules mode locked` to require a fresh, signed client or repeater advert from an explicitly allowed key. A deny still takes precedence. Probation completion alone gives no Locked forwarding access. Legacy group messages and other unattributable transit are dropped even when a channel is private. Bridge transit follows the same approved-advert policy. Locked relay of existing policy sync requires a separately trusted and allowlisted repeater, plus the existing scope and signature checks. Entering Locked clears queued transmissions. Local authenticated administration remains available over USB and for enrolled administrators. Use `rules drops` to read Locked drops.
+
+*Locked determines forwarding eligibility. The freeze independently controls new enrollment.*
+
+```mermaid
+flowchart TD
+  accTitle: Locked determines forwarding eligibility. The freeze independently controls new enrollment
+  L["Locked forwarding"] --> D["Require explicit allow for verified eligible transit"]
+  L --> X["Matching deny takes precedence"]
+  F["Enrollment freeze<br/>Independent of mode"] --> N["Pause automatic enrollment and new probation"]
+  F --> E["Keep approved keys and authorized manual changes available"]
+```
 
 `rules freeze start` begins a local 60-minute enrollment freeze. Supply minutes to choose another duration from 1 to 10080. `rules freeze extend <minutes>` adds time up to seven days remaining. `rules freeze end` ends the freeze. USB operators and authenticated mesh administrators can change it. An active freeze blocks new password-based enrollment and promotion, new guest registration, and new automatic Protected probation entries. Approved keys and existing probation keep their forwarding policy. Explicit authorized ACL and rule edits remain available for recovery and deliberate onboarding.
 
@@ -74,6 +125,17 @@ Managed filter rules can add restrictions to the existing filters. The most spec
 ## Forwarding controls by packet type and category
 
 These controls are local to the repeater. They apply to RF forwarding and bridge exports. Local management requests still use the existing ACL.
+
+*Category resources still operate within repeater-wide transmission limits.*
+
+```mermaid
+flowchart LR
+  accTitle: Category resources still operate within repeater-wide transmission limits
+  I["Forwarding candidate"] --> F["Base filters and local policy"]
+  F --> T["Type and category controls"]
+  T --> A["Category airtime and queue admission"]
+  A --> R["Radio scheduler and duty cycle"]
+```
 
 ```text
 rules traffic
@@ -111,6 +173,17 @@ Valid v5 and v6 rule snapshots load with the default airtime share. A v5 snapsho
 
 The repeater checks the packet envelope and supported payload lengths before processing RF packets. Direct transit duplicates are checked before forwarding policy. Signature verification for signed adverts has a bounded cache of recent results and its own work limit. Failed signature checks never create identity bans. Anonymous requests addressed to the primary identity, policy sync, and the optional room each have independent limits for expensive receive work. Delayed RF packets and bridge input leave three buffers free for other operations.
 
+*Early classification limits expensive work and exposes aggregate counters.*
+
+```mermaid
+flowchart LR
+  accTitle: Early classification limits expensive work and exposes aggregate counters
+  A["Received frame"] --> P["Check envelope and supported lengths"]
+  P --> D["Check direct duplicates where applicable"]
+  D --> B["Apply bounded work for the relevant class"]
+  B --> C["Read aggregate counters over CLI"]
+```
+
 Use `rules work` to read aggregate volatile counters for malformed frames, RF delay-queue drops, invalid advert signatures, and advert verification cache hits. Use `rules work advert`, `rules work anonymous`, `rules work sync`, or `rules work room` to read admitted verification attempts and work-limit drops. These counters reset at reboot. Compare them with `rules drops` and `stats-radio` when measuring responsiveness.
 
 Bridge exports observe forwarding enablement, flood scope and hop limits, and the existing packet policies. An exported advertisement must have a valid signature. Policy-sync packets stay on the RF sync path. Optional room and neighbour notices still require separate stock-client and airtime validation.
@@ -121,6 +194,19 @@ The repeater stores no packet journal. `log stop` reports that logging is disabl
 
 The repeater checks each committed policy snapshot and its revision record at boot. If the expected policy is missing or corrupt, RF forwarding and bridge exports stop. The USB CLI and enrolled local management remain available.
 
+*The recovery hold remains until the operator reviews policy and resumes explicitly.*
+
+```mermaid
+flowchart TD
+  accTitle: The recovery hold remains until the operator reviews policy and resumes explicitly
+  A["Boot verifies committed policy"] --> Q{"Policy usable?"}
+  Q -->|Yes| N["Normal startup checks"]
+  Q -->|No| H["Hold RF forwarding and bridge export"]
+  H --> U["Inspect over USB"]
+  U --> S["Restore a readable revision or initialize empty policy"]
+  S --> R["Review settings before explicit resume"]
+```
+
 On nRF52, run `rules storage` over USB to see the last policy transaction stage, bytes accepted for its staging file, snapshot size, and LittleFS block usage. The stage starts at `none` after reboot and becomes `committed` after a successful save. The filesystem count estimates referenced blocks. A save can reclaim the older inactive slot while leaving the current sealed policy in place.
 
 1. Run `rules recovery` over USB to see the storage status and last readable revision.
@@ -130,6 +216,17 @@ On nRF52, run `rules storage` over USB to see the last policy transaction stage,
 Valid snapshots from older builds are recorded on upgrade. Interrupted writes preserve the previous sealed snapshot. If the boot checks cannot establish which policy is safe to use, forwarding stays held and the repeater reports recovery is required.
 
 ## Private direct-neighbour notices
+
+*A notice requires an eligible observation and an available private channel.*
+
+```mermaid
+flowchart LR
+  accTitle: A notice requires an eligible observation and an available private channel
+  A["Signed zero-hop RF advert"] --> V["Verify signature and eligibility"]
+  V --> K["Deduplicate the observed identity"]
+  K --> B["Apply notice send budget"]
+  B --> C["Private group channel"]
+```
 
 ```text
 neighbours channel <32-hex-private-channel-key>
@@ -144,6 +241,17 @@ Use the same 16-byte secret in the stock app's private channel. The repeater rej
 ## First Alpha manual policy
 
 Keep a text copy of the intended CLI commands. Apply it line by line on each intended standalone repeater over the authorized admin CLI and check each reply before continuing. Use USB for initial management access. The Alpha procedure leaves named subnet membership unset and uses the local mode on each repeater.
+
+*Each standalone repeater has its own installed rules and readback.*
+
+```mermaid
+flowchart TD
+  accTitle: Each standalone repeater has its own installed rules and readback
+  A["Reviewed CLI command list"] --> R["Apply on R1"]
+  A --> S["Apply on R2"]
+  R --> X["Verify R1 and record its local rule IDs"]
+  S --> Y["Verify R2 and record its local rule IDs"]
+```
 
 For example, after replacing the placeholder with the full public key, apply the following on each repeater that should enforce these settings.
 
@@ -215,6 +323,18 @@ When a domain session reconnects, shared rules and retained deletions are queued
 Manual onboarding works without an available peer. It preserves accepted shared rules and their deletion state. Later authenticated reconciliation applies verified shared updates while preserving the local starting policy.
 
 ### Onboarding from a peer
+
+*A verified snapshot can be staged while forwarding remains held.*
+
+```mermaid
+flowchart LR
+  accTitle: A verified snapshot can be staged while forwarding remains held
+  H["Joining repeater holds forwarding"] --> P["Authenticate provider"]
+  P --> S["Receive and verify scoped snapshot"]
+  S --> T["Stage while held"]
+  T --> R["Review and commit locally"]
+  R --> A["Forwarding becomes eligible"]
+```
 
 1. Over USB, configure the joining repeater's subnet and matching domain and region names. Provision reciprocal peer trust, the common sync key, and the publisher keys for the shared rules and subnet mode. Grant the snapshot provider subnet publishing authority on both repeaters. Grant the provider global or regional publishing authority on the joining repeater for any corresponding deletion floors it attests.
 2. Connect the joining repeater to the provider with `rules peer connect subnet <provider-key>`. Wait for both devices to report an authenticated session. The provider must have completed its own onboarding.

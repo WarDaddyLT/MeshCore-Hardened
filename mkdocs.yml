@@ -17,5 +17,12 @@ theme:
 extra_css:
   - _stylesheets/extra.css
 
+markdown_extensions:
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
 hooks:
   - scripts/mkdocs_home.py

@@ -6,6 +6,15 @@ MeshCore Hardened starts with the [pinned SaveMeshcore snapshot](source-baseline
 
 Standard MeshCore supplies LoRa routing and repeaters, device keys and signed adverts, contact import, direct messages, group channels, routing regions, and repeater management. The regular Hardened repeater targets keep those version-one packet formats and existing app workflows for ordinary Normal-mode traffic. The [stock packet reference](../packet_format.md), [payload reference](../payloads.md), and [CLI reference](../cli_commands.md) describe that foundation.
 
+*The three layers show where the capabilities came from.*
+
+```mermaid
+flowchart LR
+  accTitle: The three layers show where the capabilities came from
+  A["MeshCore<br/>Routing, messaging, and contacts"] --> B["SaveMeshcore<br/>Repeater filters and settings"]
+  B --> C["Hardened<br/>Local admission, budgets, and recovery"]
+```
+
 ## Inherited from SaveMeshcore
 
 | Addition | Behavior on a Hardened repeater |
@@ -39,6 +48,16 @@ The compact LoRa-E5 Mini build omits the optional room and private notices and l
 
 ## Messaging and protocol changes
 
+*Ordinary messaging, the lab pilot, and policy exchange use distinct paths.*
+
+```mermaid
+flowchart TD
+  accTitle: Ordinary messaging, the lab pilot, and policy exchange use distinct paths
+  A["Firmware interfaces"] --> B["Stock version one<br/>Normal-mode legacy transit"]
+  A --> C["Pilot version two<br/>Signed group text and directed links"]
+  A --> D["Post-Alpha management<br/>Scoped policy in version-one control transport"]
+```
+
 | Traffic or interface | Format | Change in Hardened |
 | --- | --- | --- |
 | Stock direct text, stock group text and data, adverts, ACKs, and paths | Existing version-one MeshCore | The core message and packet encoding stays compatible. Repeater policy can restrict forwarding. Ordinary stock group text and data have no verifiable individual sender at transit. Direct text addressed to the repeater can use its existing endpoint authentication for management decisions. |
@@ -50,6 +69,16 @@ The compact LoRa-E5 Mini build omits the optional room and private notices and l
 | Companion connection to a bench host | Existing stock command handling plus pilot-only opcodes | Dedicated companion builds add bench commands `0xf0`–`0xf4` for signed send, recipient configuration and status, stop, and temporary admin reply capture. The stock companion app uses its existing interface. |
 
 ### What the pilot adds to a message
+
+*The author proof stays with the message while each directed link has separate authentication.*
+
+```mermaid
+flowchart LR
+  accTitle: The author proof stays with the message while each directed link has separate authentication
+  A["Author<br/>Sign original group body"] -->|Original author proof| R["R1<br/>Verify author"]
+  R -->|Same author proof and R1-to-R2 tag| S["R2<br/>Verify author and link"]
+  S -->|Same author proof and R2-to-companion tag| C["Pilot recipient<br/>Verify and deliver"]
+```
 
 - **Author proof across the route.** The 64-byte Ed25519 signature covers the body, full author and designated ingress keys, freshness counter, and 16-byte per-run scope. The two repeaters and the receiving pilot companion can verify the same original proof. Route changes leave the signature in place.
 - **Separate proof for each handoff.** The directed link adds a 4-byte session reference, 4-byte sequence number, and 16-byte HMAC-SHA-256 tag. The next node checks both the immediate peer and the original author. Repeaters apply their own local policy before forwarding.

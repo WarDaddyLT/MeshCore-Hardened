@@ -4,6 +4,16 @@ The Public pilot uses manually provisioned keys and local policy on standalone r
 
 ## What the current pilot implements
 
+*Pilot bindings are temporary while ordinary local rules remain persistent.*
+
+```mermaid
+flowchart TD
+  accTitle: Pilot bindings are temporary while ordinary local rules remain persistent
+  U["USB bench provisioning"] --> V["Temporary author, ingress, and peer bindings"]
+  V --> C["Volatile author counters for this run"]
+  U -.-> P["Persistent local policy<br/>Separate from pilot state"]
+```
+
 - Each repeater holds one temporary author reference, full author key, and ingress key, plus one configured repeater peer. It can also bind a separate receiving companion. The recipient keeps one configured author, ingress, and sending peer. The bench runner provisions these bindings over USB for an isolated run.
 - Repeater and recipient author counters are increasing within the configured run. The sender counter, verifier counter, and current pilot bindings are volatile. `pilot stop`, a fresh scope, and reboot affect the temporary session and counters. Use a fresh pilot scope for each run. A durable peer epoch on the repeater supports directed-session setup and does not persist author replay state.
 - Local rules are separate and persistent. The pilot on `main` requires an explicit local author allow in Protected and Locked and checks denies in every mode. [PR #121](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/121) adds explicitly approved pilot probation and has separate bench evidence.
@@ -25,6 +35,18 @@ Start with 32 author records on the RAK3401. Revoked author keys and their repla
 
 An enrolled key can supply an author proof. Local forwarding policy still controls whether the message proceeds. Protected may admit a newly enrolled key into the existing probation schedule. Explicit allow grants remain deliberate administrative decisions. Locked requires the local allow decision. Apply client denies ahead of both. Use dependable elapsed time for probation, independently of the message counter.
 
+*The proposed durable design ties replay state to the full author key.*
+
+```mermaid
+flowchart LR
+  accTitle: The proposed durable design ties replay state to the full author key
+  A["Authorized enrollment"] --> E["Record full key and replay state"]
+  E --> D["Local revocation"]
+  D --> F["Retain replay floor for that key"]
+  F --> R["Re-approval retains the floor"]
+  D --> K["Replacement key needs separate approval"]
+```
+
 Revocation is local. Remove the author allowance or deny the author on each intended verifier. Preserve that key's replay floor if the same key is later re-approved. A replacement key needs a new approval, distinct selector, and its own probation and replay state. Changing a peer grant invalidates active sessions with that peer. Recheck current grants at use time. Ordinary stock Normal forwarding keeps its existing rules.
 
 ## Author freshness
@@ -38,6 +60,20 @@ Durably reserve a block before signing from it. Within a running session, issue 
 ### At every managed receiver
 
 Track a durable block ceiling per full author key and pilot scope. On entry to a new block, commit its upper boundary before a frame from that block is delivered or queued. Keep one volatile bitmap for that block. Accept an unused member of the active block in any order. Once a newer block is admitted, discard the older bitmap and close the older block. After reboot, also close the last reserved block, including any of its unused counters.
+
+*Under the proposed design, durable replay state advances only after successful checks.*
+
+```mermaid
+flowchart TD
+  accTitle: Under the proposed design, durable replay state advances only after successful checks
+  A["Candidate passes proof and local policy"] --> B{"Counter block"}
+  B -->|Older or already seen| D["Reject"]
+  B -->|Active and unused| M["Mark counter used"]
+  B -->|Newer| C{"Ceiling commit succeeds?"}
+  C -->|No| X["Hold delivery"]
+  C -->|Yes| M
+  M --> Q["Queue or deliver"]
+```
 
 Select the candidate record without modifying state. Verify the stage, required link proof, author signature, and current local policy first. For a newer block, advance the durable ceiling only after those checks and admission succeed. A failed write yields no delivery and leaves the previous valid ceiling in place. Reserve replay state before handoff or delivery. This uses one ceiling update per normally traversed counter block. Keep a bounded policy for authenticated jumps so a faulty sender cannot consume journal bandwidth assigned to other authors. Counters grant no trust or extra send quota.
 

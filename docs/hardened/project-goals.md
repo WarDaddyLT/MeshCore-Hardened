@@ -4,6 +4,18 @@
 
 People use MeshCore to communicate. A legitimate user should still be able to send a message when another device spams the mesh, floods it with data, or consumes forwarding capacity because it is misconfigured. Operators need a way to exclude disruptive devices and keep their traffic from spreading through the repeaters they manage.
 
+*A managed repeater makes the forwarding decision at the boundary it controls.*
+
+```mermaid
+flowchart LR
+  accTitle: A managed repeater makes the forwarding decision at the boundary it controls
+  A["Legitimate traffic"] --> R{"Managed repeater"}
+  B["Disruptive or misconfigured traffic"] --> R
+  R -->|Eligible| N["Managed neighbours"]
+  R -->|Blocked or over budget| D["Local drop"]
+  U["Unmanaged radios"] -.-> N
+```
+
 ## Main goals
 
 1. **Keep harmful devices and traffic out of the managed network.** Give operators effective ways to ban abusive or disruptive clients and repeaters, block unwanted traffic regardless of attribution, and restrict forwarding by operating mode. A replacement key starts with no trust. Apply the same standards to intentional abuse and misconfigured equipment.
@@ -17,6 +29,19 @@ First Alpha operators enter and verify local policy, enrolled client keys, and t
 Use the [implementation plan](implementation-plan.md) and [Alpha test report](alpha-test-report.md) to track which goals have working firmware and hardware evidence.
 
 ## Threats and remedies
+
+*The strongest available evidence determines which containment control can apply.*
+
+```mermaid
+flowchart TD
+  accTitle: The strongest available evidence determines which containment control can apply
+  A["Unwanted traffic reaches a managed repeater"] --> E{"Can the repeater attribute this frame?"}
+  E -->|Verified full key| K["Apply local deny or trust policy"]
+  E -->|Unattributable| C["Apply packet, channel, or category controls"]
+  K --> B["Respect the repeater's forwarding budgets"]
+  C --> B
+  I["Local RF interference"] -.-> R["Reception may still be disrupted"]
+```
 
 | Threat | How we intend to respond |
 | --- | --- |
@@ -32,6 +57,22 @@ Use the [implementation plan](implementation-plan.md) and [Alpha test report](al
 
 Every mode applies the same persistent client and repeater denylists. A deny takes precedence over probation status or an allowlist entry. Packet filters and airtime limits apply in every mode.
 
+*All modes share the deny decision and forwarding limits.*
+
+```mermaid
+flowchart TD
+  accTitle: All modes share the deny decision and forwarding limits
+  A["Candidate passes packet filters"] --> D{"Verified key denied?"}
+  D -->|Yes| X["Drop"]
+  D -->|No| M{"Local mode"}
+  M -->|Normal| N["Legacy traffic can qualify"]
+  M -->|Protected| P["Verified source and applicable allowance"]
+  M -->|Locked| L["Verified source with explicit allow"]
+  N --> Q["Airtime and other forwarding limits"]
+  P --> Q
+  L --> Q
+```
+
 | Mode | What the repeater forwards |
 | --- | --- |
 | **Normal** | Traffic that passes ordinary forwarding checks and filters, including stock traffic without a verifiable sender. Attributable traffic from a banned key is dropped. |
@@ -43,6 +84,16 @@ The repeater can handle packets used to establish identity locally under separat
 ### Protected mode probation
 
 The forwarding allowance, or karma, grows linearly with time since the first fresh, verifiable packet from the new key. Sending more traffic earns no extra allowance.
+
+*The ramp measures the share of otherwise eligible traffic before other limits.*
+
+```mermaid
+flowchart LR
+  accTitle: The ramp measures the share of otherwise eligible traffic before other limits
+  A["First verified reception<br/>0%"] --> B["24 hours<br/>One-third"]
+  B --> C["48 hours<br/>Two-thirds"]
+  C --> D["72 hours onward<br/>Full allowance"]
+```
 
 | Time since first verified reception | Share of otherwise eligible traffic permitted for forwarding |
 | --- | --- |
@@ -59,11 +110,34 @@ Stock legacy group traffic carries no sender identity a transit repeater can ver
 
 A subnet is a named group of managed repeaters that share an operating-mode policy. Subnets work like regions in that both distribute policy to a defined group. Subnets have their own configuration, explicit membership, and policy identifiers. Region and subnet scopes are independent. Subnet mode updates apply only to members of the named subnet, and region updates operate within their own scope.
 
+*Post-Alpha subnet membership lets operators restrict one group independently.*
+
+```mermaid
+flowchart TD
+  accTitle: Post-Alpha subnet membership lets operators restrict one group independently
+  A["Authorized operator"] --> B["Affected subnet<br/>Locked"]
+  A --> C["Neighbour subnet<br/>Normal"]
+  B --> D["Its managed members"]
+  C --> E["Its managed members"]
+```
+
 Administrators assign Normal, Protected, or Locked to each subnet. This lets them lock an affected subnet while neighbouring subnets continue operating in Normal.
 
 ### Authenticated policy propagation
 
 Managed repeaters authenticate one another for policy exchange using provisioned full repeater keys and freshness checks. A nearby signed advert can identify its signer. Policy exchange requires a configured trust relationship.
+
+*A receiving repeater checks both peer trust and the policy issuer's authority.*
+
+```mermaid
+flowchart LR
+  accTitle: A receiving repeater checks both peer trust and the policy issuer's authority
+  I["Authorized publisher"] --> S["Signed revision"]
+  S --> P["Authenticated peer relay"]
+  P --> R{"Receiver checks issuer, scope, and revision"}
+  R -->|Valid| C["Commit and report applied"]
+  R -->|Rejected| K["Keep last valid policy"]
+```
 
 Each receiving repeater independently verifies the original policy signature, the issuer’s authority for the scope, and the revision before persisting and applying the update. A trusted peer can relay a policy, but relay permission gives it no authority to issue policy. Apply subnet mode changes only within their named subnet. Missed updates are reconciled when members reconnect. Until then, members keep their last valid policy.
 

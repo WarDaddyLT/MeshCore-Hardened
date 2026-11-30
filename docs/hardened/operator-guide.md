@@ -6,6 +6,17 @@ Replace angle-bracket placeholders with your own values. A full MeshCore public 
 
 ## Set up a repeater
 
+*The repeater setup ends with a readback over the physical console.*
+
+```mermaid
+flowchart LR
+  accTitle: The repeater setup ends with a readback over the physical console
+  A["Match board and role"] --> B["Back up and flash"]
+  B --> C["Read board, firmware, and public key over USB"]
+  C --> D["Set radio and Normal mode"]
+  D --> E["Verify radio, repeat, and policy settings"]
+```
+
 1. Find the exact board and repeater target in the [firmware catalog](firmware-catalog.md). Download the matching image and verify its `SHA256SUMS.txt` entry. Back up the existing settings before flashing. Use the board's application upgrade procedure to retain its saved state. [Image formats and flashing paths](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md)
 2. Open the physical USB serial console at **115200 baud** with a carriage return line ending. Read `ver`, `board`, `get public.key`, `get radio`, `get repeat`, `filter`, and `rules status`. Keep a record of the repeater's public key.
 3. Name the repeater and set the same permitted radio parameters that the companion radios use. The firmware command takes MHz, kHz, spreading factor, and coding-rate denominator in that order. An isolated bench example follows. Use your own network values for deployment. Run `time` with the output of `date +%s` on a correctly synchronized computer if the repeater's `clock` is behind.
@@ -26,6 +37,19 @@ rules status
 Use `time <current-epoch-seconds>` to set an unsynchronized clock. The firmware refuses to move a running clock backwards. Use `advert.zerohop` for one local signed discovery advert when you are ready to announce the repeater. `set repeat off` pauses ordinary forwarding when you need to stop it. [Stock CLI reference](../cli_commands.md)
 
 ## Set up Bluetooth and USB companions
+
+*Both companion roles need the same radio settings as the repeater.*
+
+```mermaid
+flowchart TD
+  accTitle: Both companion roles need the same radio settings as the repeater
+  A{"Host connection"} -->|Bluetooth| B["BLE companion firmware"]
+  A -->|Cable| C["USB companion firmware"]
+  B --> R["Match radio settings and synchronize clock"]
+  C --> R
+  R --> K["Import contacts and verify keys"]
+  K --> T["Verify messaging in Normal"]
+```
 
 1. Select the **Bluetooth companion** target to pair a radio over BLE, or the **USB companion** target for a host with a MeshCore-compatible wired client. Flash the target matching the exact board. A standalone room server and a repeater use their own firmware targets. [Firmware catalog](firmware-catalog.md)
 2. Connect to the companion with its app or wired client. Set the same frequency, bandwidth, spreading factor, and coding rate as the repeater. Synchronize the companion clock. Set the path hash width used by the network where the app exposes that setting.
@@ -71,6 +95,17 @@ A freeze pauses new automatic enrollments, guest registration, promotion, and ne
 
 Add a rule on every repeater that should enforce it. Replace the key with the client or repeater's verified full public key. Check the returned rule ID and retain it for removal.
 
+*Local rule IDs let an operator verify and undo a decision on each affected repeater.*
+
+```mermaid
+flowchart LR
+  accTitle: Local rule IDs let an operator verify and undo a decision on each affected repeater
+  A["Identify the verified full key"] --> B["Add rule on each affected repeater"]
+  B --> C["Save the returned local IDs"]
+  C --> D["Check rule and device readback"]
+  D -.-> E["Delete the intended local ID to undo"]
+```
+
 ```text
 rules add deny client <client-key> local
 rules add deny repeater <repeater-key> local
@@ -103,6 +138,18 @@ The per-type and per-category limits count forwarding candidates. Use `stats-pac
 
 On the repeater's USB console, approve the companion's full public key with role `3`. The **Access control** panel of the compatible USB web configurator uses the same ACL commands.
 
+*Management authority and forwarding permission are configured separately.*
+
+```mermaid
+flowchart TD
+  accTitle: Management authority and forwarding permission are configured separately
+  U["USB operator approves full key"] --> A["Admin ACL"]
+  P["Configured password enrollment in open Normal mode"] --> A
+  A --> C["Authenticated management"]
+  A --> R["Remove key to revoke authority"]
+  F["Local forwarding allow"] --> T["Traffic eligibility"]
+```
+
 ```text
 setperm <admin-client-key> 3
 get acl
@@ -126,6 +173,19 @@ neighbours show 0
 Send one signed zero-hop advert from the eligible device. Verify the observation with `neighbours status` and check the private channel on the companion. Notices have a five-minute send limit. `neighbours channel off` disables notices. `neighbours reset` starts a new observation epoch. The repeater rejects the stock Public key for notices. [Eligibility and scope](hardened-repeater-cli.md#private-direct-neighbour-notices)
 
 ## Inspect drops and recover policy storage
+
+*Use readback to distinguish ordinary packet drops from a policy storage hold.*
+
+```mermaid
+flowchart TD
+  accTitle: Use readback to distinguish ordinary packet drops from a policy storage hold
+  A["Read policy, work, and radio counters"] --> B{"Unverified policy holding transit?"}
+  B -->|No| C["Inspect relevant drop or work category"]
+  B -->|Yes| R["Inspect recovery over USB"]
+  R --> I["Restore a readable revision or deliberately initialize empty policy"]
+  I --> P["Review or reprovision policy"]
+  P --> S["Resume over USB"]
+```
 
 ```text
 rules status
@@ -153,6 +213,19 @@ Review the restored rules before resuming. Use `rules recover empty` only if you
 
 For an ordinary room, choose the **room server** target for the exact board. Configure its radio, name, and guest password over USB. Send a local advert, import the room on the companion, and log in with the configured guest password. [Baseline room CLI](../cli_commands.md)
 
+*The room-server target and the repeater's optional admin room have separate uses.*
+
+```mermaid
+flowchart TD
+  accTitle: The room-server target and the repeater's optional admin room have separate uses
+  A{"Which room do you need?"}
+  A -->|Ordinary room| B["Flash standalone room-server target"]
+  B --> C["Configure and use guest login"]
+  A -->|Inspect repeater policy| D["Enable experimental admin room on supported repeater"]
+  D --> E["Approved key reads current policy"]
+  D --> F["Primary CLI remains the write path"]
+```
+
 ```text
 set name Example Room
 set radio 869.618,62.5,8,8
@@ -177,6 +250,21 @@ Read every returned advert part in order. `set admin.enabled off` disables the a
 
 Use the dedicated pilot profile for the two repeaters and Wio companion endpoints. First provision the isolated private fixture and pin the four USB identities in a private config. The pilot requires a USB host to configure the temporary author, peer, and scope. Ordinary Bluetooth and USB companion release targets use the stock messaging protocol.
 
+*The report must show distinct ingress, both directed repeater transmissions, and one delivery.*
+
+```mermaid
+sequenceDiagram
+  accTitle: The report must show distinct ingress, both directed repeater transmissions, and one delivery
+  participant S as Pilot sender
+  participant A as R1
+  participant B as R2
+  participant D as Pilot recipient
+  S->>A: Signed ingress
+  A->>B: Directed handoff
+  B->>D: Directed handoff
+  Note over D: One verified application delivery
+```
+
 ```sh
 bash build.sh build-firmware-assets --profile pilot --list
 ./scripts/hil/bench.sh run --suite public-pilot --pilot-recipient \
@@ -189,6 +277,17 @@ Install and pin the pilot recipient before using `--pilot-recipient`. Run in `pr
 ## Try shared policy and subnet onboarding in a lab
 
 These features are implemented for post-Alpha development. Use a private test setup and the same randomly generated sync key on both participants. For a domain example, set both to `rules domain example-ops`. On each repeater set `rules sync.key <32-hex-sync-key>` and `rules trust <other-repeater-key>` over USB. Grant R1's publisher key on R2 before asking R2 to accept R1's rules.
+
+*Post-Alpha policy exchange requires both a trusted link and an authorized issuer.*
+
+```mermaid
+flowchart LR
+  accTitle: Post-Alpha policy exchange requires both a trusted link and an authorized issuer
+  U["Set up private lab trust and scope over USB"] --> P["Authenticate peer session"]
+  P --> S["Send signed scoped policy"]
+  S --> R["Read back rules or verify staged snapshot"]
+  R -.-> A["Onboarding only<br/>Review and commit before forwarding"]
+```
 
 ```text
 rules publisher grant global <r1-key>

@@ -2,6 +2,18 @@
 
 Build and flash development firmware as each feature lands. Formal native and four-device hardware testing follow feature implementation.
 
+*The work builds from the imported baseline to validation on real devices.*
+
+```mermaid
+flowchart LR
+  accTitle: The work builds from the imported baseline to validation on real devices
+  S["Pinned baseline"] --> F["Firmware features and board builds"]
+  F --> N["Native regression"]
+  F --> R["Four-device LoRa bench"]
+  N --> E["Release evidence"]
+  R --> E
+```
+
 First Alpha uses local policy entered and verified on each standalone repeater through the authorized admin CLI. Named subnets, subnet onboarding, automatic policy distribution, and remote applied-policy confirmation move to the post-Alpha milestone. Validate local policy installation, readback, and persistence alongside the physical bad-actor and legitimate-delivery checks. [Manual workflow](hardened-repeater-cli.md#first-alpha-manual-policy)
 
 First Alpha includes the authenticated Public group-text pilot with dedicated companion firmware. Keep ordinary stock traffic in Normal. The pilot uses manually installed full keys, original-author proofs that survive each hop, and authenticated directed repeater handoffs. [Protocol and acceptance plan](authenticated-messaging-plan.md)
@@ -46,6 +58,18 @@ The firmware CLI and the development limits are documented in the [repeater CLI 
 ## Release progress
 
 Track release readiness by the evidence in the following issues. Design documents, merged implementation, native test results, and exact-image hardware results record different milestones. Parent issues summarize their children.
+
+*Release evidence comes from distinct checks that answer different questions.*
+
+```mermaid
+flowchart TD
+  accTitle: Release evidence comes from distinct checks that answer different questions
+  A["Release evidence"] --> N["Native regression and protocol vectors"]
+  A --> R["Stock RF service and routed comparison"]
+  A --> B["Board resources and rollback"]
+  A --> P["Authenticated Public pilot delivery and revocation"]
+  A --> H["Artifact hashes, release notes, and publication"]
+```
 
 | Release evidence | Source of record |
 | --- | --- |
@@ -106,6 +130,18 @@ In four-device run `9abdc45866794369a0edef269d2833a2`, both installed Hardened r
 Audit references include [core routing](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/Mesh.cpp), [radio dispatch](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/Dispatcher.cpp), [repeater policy](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/examples/simple_repeater/MyMesh.cpp), [RS232 bridging](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/bridges/RS232Bridge.cpp), and [ESP-NOW bridging](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/bridges/ESPNowBridge.cpp). The mode behavior above is the implementation target.
 
 ## Policy precedence and recovery
+
+*The forwarding policy applies identity and mode decisions between validation and resource admission.*
+
+```mermaid
+flowchart LR
+  accTitle: The forwarding policy applies identity and mode decisions between validation and resource admission
+  P["Validate frame and route"] --> F["Apply inherited filters"]
+  F --> I["Attribute only verifiable sources"]
+  I --> D["Deny takes precedence, then local mode"]
+  D --> Q["Charge budgets and check queue"]
+  Q --> A["Forward eligible traffic"]
+```
 
 1. Parse the frame and apply the route's structure, path, scope, loop, and duplicate checks before expensive decisions where routing semantics permit. Keep inherited filters in force.
 2. Attribute a source only when the frame or authenticated management exchange supports it. A matching deny takes precedence over an allowlist or probation. Apply the active mode to remaining traffic. Normal can admit stock legacy traffic. Protected requires attribution and can admit probationary keys. Locked needs a verified allowlisted key.

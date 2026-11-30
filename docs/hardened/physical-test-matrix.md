@@ -4,6 +4,20 @@ This is the bench reference for First Alpha. Run the four link groups in **Norma
 
 ## Four-device bench
 
+*USB controls the fixture and collects evidence. The tested traffic travels over LoRa.*
+
+```mermaid
+flowchart TD
+  accTitle: USB controls the fixture and collects evidence. The tested traffic travels over LoRa
+  H["USB host"] -.-> A["ADMIN<br/>Wio Tracker e-ink"]
+  H -.-> B["R1<br/>RAK 1W"]
+  H -.-> C["R2<br/>ThinkNode M5"]
+  H -.-> D["ACTOR or pilot recipient<br/>Wio Tracker OLED"]
+  A -->|LoRa ingress| B
+  B -->|LoRa handoff| C
+  C -->|C3 recipient only| D
+```
+
 | Role | Physical device | Assignment |
 | --- | --- | --- |
 | ADMIN | Wio Tracker L1 Pro e-ink | Enrolled pilot client and approved administrator |
@@ -16,6 +30,17 @@ Confirm all four pinned USB identities and use USB for control and evidence coll
 Apply and read back rules through the authorized CLI on each repeater. Start with both repeaters in the mode listed unless the case specifies a mixed setup. Restore the baseline and verify cleanup between cases. Use R2 as the untrusted or banned repeater so the OLED stays on stock firmware.
 
 ## Client and repeater
+
+*Each client case proves a different part of the packet or service path.*
+
+```mermaid
+flowchart TD
+  accTitle: Each client case proves a different part of the packet or service path
+  A["Client-to-repeater cases"] --> C["C1<br/>Signed ingress and forwarding"]
+  A --> D["C2<br/>Authorized command and reply"]
+  A --> E["C3<br/>Both transmissions and one verified application delivery"]
+  A --> F["C4<br/>Stock transit follows local mode"]
+```
 
 | ID | Test | Participants | Normal | Protected | Locked |
 | --- | --- | --- | --- | --- | --- |
@@ -39,6 +64,18 @@ For C6, use a verifiably attributable stock packet for the stock case and a temp
 
 ## Repeater and repeater
 
+*The mixed-mode case isolates the receiving repeater's decision.*
+
+```mermaid
+flowchart LR
+  accTitle: The mixed-mode case isolates the receiving repeater's decision
+  A["Pilot author"] --> R["R1 remains in Normal"]
+  R --> S{"R2 applies its own mode and local policy"}
+  S -->|Eligible here| F["Continue"]
+  S -->|Local allow required and missing| D["Drop"]
+  D -.-> V["Commit the intended local allow and retest with fresh traffic"]
+```
+
 | ID | Test | Participants | Normal | Protected | Locked |
 | --- | --- | --- | --- | --- | --- |
 | R1 | Trusted directed link and author proof | ADMIN → RAK → ThinkNode | Peers authenticate. ThinkNode independently verifies the handoff and original client signature | Same with local author and peer policy enforced | Same with required client and peer allows |
@@ -47,6 +84,17 @@ For C6, use a verifiably attributable stock packet for the stock case and a temp
 | R4 | Recovery after reboot | ADMIN, RAK, ThinkNode | A fresh peer session restores forwarding and saved policy persists | Same with restrictions retained | Same with allows and denies retained |
 
 ## Bad actor repeater and repeater
+
+*These cases check the receiver's policy at the directed handoff boundary.*
+
+```mermaid
+flowchart TD
+  accTitle: These cases check the receiver's policy at the directed handoff boundary
+  S["R2 offers a directed handoff"] --> R{"Receiving repeater checks current peer grant"}
+  R -->|Grant missing or revoked| D["Expected refusal"]
+  R -->|Authorized evidence| V["Continue checking author, mode, and limits"]
+  D -.-> C["Restore intended policy and verify a trusted control"]
+```
 
 | ID | Test | Participants | Normal | Protected | Locked |
 | --- | --- | --- | --- | --- | --- |
@@ -58,6 +106,17 @@ For C6, use a verifiably attributable stock packet for the stock case and a temp
 This bench has one managed repeater path. During R5–R7, verify that ADMIN can still use RAK's authorized local service. Restore ThinkNode's grant and verify routed delivery under R8. Testing rerouting around a denied peer requires another trusted path.
 
 ## Evidence and pass criteria
+
+*Trace the transmission path before crediting a delivery case.*
+
+```mermaid
+flowchart LR
+  accTitle: Trace the transmission path before crediting a delivery case
+  S["Pin device identities and firmware hashes"] --> P["Record starting policy and mode"]
+  P --> O["Observe expected TX, drop, or delivery"]
+  O --> C["Restore policy and verify cleanup"]
+  C --> R["Record verdict and evidence"]
+```
 
 - **Forwarding.** Record sender submission, admission, transmitting repeater, path or authenticated handoff, and application delivery where applicable. The tabletop clients can hear direct RF. A client inbox receipt alone cannot prove that either repeater transmitted.
 - **Drops.** Record the receive or setup attempt, the local policy decision, and zero retransmissions of the blocked traffic. For a mid-session deny, record the commit and first refused handoff.
