@@ -75,7 +75,11 @@ case ${1:-} in
     global_usage
     exit 0
     ;;
-  build-repeater-firmwares|build-firmware-assets)
+  build-firmware-assets)
+    shift
+    exec python3 "$SCRIPT_DIR/scripts/build_repeaters.py" --profile repeater "$@"
+    ;;
+  build-repeater-firmwares)
     shift
     exec python3 "$SCRIPT_DIR/scripts/build_repeaters.py" "$@"
     ;;

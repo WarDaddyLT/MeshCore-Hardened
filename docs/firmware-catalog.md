@@ -2,12 +2,14 @@
 
 The standard firmware suite covers every PlatformIO target configured for these four roles. Pick the exact board and role. Some hardware variants expose a subset of roles. The four-device bench validates a narrower set of hardware and workflows, with results listed separately.
 
-| Role | Target suffix | Configured targets | Build profile |
+| Role | Environment role marker | Configured targets | Build profile |
 | --- | --- | ---: | --- |
-| Repeater | `_repeater` | 97 | `repeater` |
-| Bluetooth companion | `_companion_radio_ble` | 88 | `companion-ble` |
-| USB companion | `_companion_radio_usb` | 86 | `companion-usb` |
-| Room server | `_room_server` | 83 | `room-server` |
+| Repeater | `_repeater` | 155 | `repeater` |
+| Bluetooth companion | `_companion_radio_ble` | 96 | `companion-ble` |
+| USB companion | `_companion_radio_usb` | 90 | `companion-usb` |
+| Room server | `_room_server` | 89 | `room-server` |
+
+The suite includes configured role variants, such as ESP-NOW or RS232 repeaters and Ethernet room servers. Match the connection and hardware variant as well as the board name.
 
 Download a matching target from [Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) for a published build, or use [Build flashable firmware assets](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) and enter the exact target name. Select the proper profile. Nightly defaults cover the two standard bench repeaters. On-demand builds are available across the catalog. Use `firmware-vX.Y.Z-hardened` for the full-suite release workflow after release approval and validation. [Release instructions](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md) · [Physical test coverage](alpha-test-report.md)
 
@@ -21,83 +23,135 @@ GAT562_30S_Mesh_Kit_repeater
 GAT562_Mesh_EVB_Pro_repeater
 GAT562_Mesh_Tracker_Pro_repeater
 Generic_E22_sx1262_repeater
+Generic_E22_sx1262_repeater_bridge_espnow
 Generic_E22_sx1268_repeater
+Generic_E22_sx1268_repeater_bridge_espnow
 Heltec_E213_repeater
+Heltec_E213_repeater_bridge_espnow
 Heltec_E290_repeater
+Heltec_E290_repeater_bridge_espnow
+Heltec_T190_repeater_
+Heltec_T190_repeater_bridge_espnow_
 Heltec_WSL3_repeater
+Heltec_WSL3_repeater_bridge_espnow
+Heltec_WSL3_repeater_bridge_rs232
 Heltec_Wireless_Paper_repeater
+Heltec_Wireless_Paper_repeater_bridge_espnow
 Heltec_Wireless_Tracker_repeater
+Heltec_Wireless_Tracker_repeater_bridge_espnow
 Heltec_ct62_repeater
+Heltec_ct62_repeater_bridge_espnow
 Heltec_mesh_solar_repeater
 Heltec_t096_repeater
+Heltec_t096_repeater_bridge_rs232
 Heltec_t114_repeater
+Heltec_t114_repeater_bridge_rs232
 Heltec_t114_without_display_repeater
+Heltec_t114_without_display_repeater_bridge_rs232
 Heltec_t1_repeater
 Heltec_tower_v2_repeater
 Heltec_v2_repeater
+Heltec_v2_repeater_bridge_espnow
 Heltec_v3_repeater
+Heltec_v3_repeater_bridge_espnow
+Heltec_v3_repeater_bridge_rs232
 KeepteenLT1_repeater
 LilyGo_T-Echo-Lite_repeater
 LilyGo_T-Echo_Card_repeater
 LilyGo_T-Echo_repeater
 LilyGo_T3S3_sx1262_repeater
+LilyGo_T3S3_sx1262_repeater_bridge_espnow
 LilyGo_T3S3_sx1276_repeater
+LilyGo_T3S3_sx1276_repeater_bridge_espnow
 LilyGo_TBeam_1W_repeater
+LilyGo_TBeam_1W_repeater_bridge_espnow
 LilyGo_TDeck_repeater
 LilyGo_TETH_Elite_sx1262_repeater
 LilyGo_TLora_V2_1_1_6_repeater
+LilyGo_TLora_V2_1_1_6_repeater_bridge_espnow
+LilyGo_TLora_V2_1_1_6_repeater_bridge_rs232
 LilyGo_T_Impulse_Plus_repeater
+LilyGo_Tlora_C6_repeater_
 M5Stack_Unit_C6L_repeater
 MeshTracker_X1_repeater
 Mesh_pocket_repeater
 Meshadventurer_sx1262_repeater
+Meshadventurer_sx1262_repeater_bridge_espnow
 Meshadventurer_sx1268_repeater
+Meshadventurer_sx1268_repeater_bridge_espnow
+Meshimi_repeater_
 Minewsemi_me25ls01_repeater
 Nano_G2_Ultra_repeater
 PicoW_repeater
 ProMicro_repeater
+ProMicro_repeater_bridge_rs232_serial1
 R1Neo_repeater
 RAK_11310_repeater
+RAK_11310_repeater_bridge_rs232
 RAK_3112_repeater
+RAK_3112_repeater_bridge_espnow
+RAK_3112_repeater_bridge_rs232
 RAK_3401_repeater
 RAK_3x72_repeater
 RAK_4631_repeater
+RAK_4631_repeater_bridge_rs232_serial1
+RAK_4631_repeater_bridge_rs232_serial2
+RAK_4631_repeater_ethernet
 RAK_WisMesh_Tag_repeater
 SenseCap_Solar_repeater
 Station_G2_logging_repeater
+Station_G2_logging_repeater_bridge_espnow
 Station_G2_repeater
+Station_G2_repeater_bridge_espnow
 Station_G3_ESP32_logging_repeater
 Station_G3_ESP32_repeater
 T_Beam_S3_Supreme_SX1262_repeater
+T_Beam_S3_Supreme_SX1262_repeater_bridge_espnow
 Tbeam_SX1262_repeater
+Tbeam_SX1262_repeater_bridge_espnow
 Tbeam_SX1276_repeater
+Tbeam_SX1276_repeater_bridge_espnow
 Tenstar_C3_sx1262_repeater
+Tenstar_C3_sx1262_repeater_bridge_espnow
 Tenstar_C3_sx1268_repeater
+Tenstar_C3_sx1268_repeater_bridge_espnow
 ThinkNode_M1_repeater
 ThinkNode_M2_Repeater
+ThinkNode_M2_Repeater_bridge_espnow
 ThinkNode_M3_repeater
 ThinkNode_M4_repeater
 ThinkNode_M5_Repeater
+ThinkNode_M5_Repeater_bridge_espnow
 ThinkNode_M6_repeater
 ThinkNode_M7_repeater
 ThinkNode_M8_repeater
+ThinkNode_M9_repeater_
 Tiny_Relay_repeater
+WHY2025_badge_repeater_
 Waveshare_S3_LR1121_repeater
 WioTrackerL1-1W_repeater
 WioTrackerL1_repeater
 Xiao_C3_repeater
+Xiao_C6_repeater_
 Xiao_S3_WIO_repeater
+Xiao_S3_WIO_repeater_bridge_espnow
 Xiao_S3_repeater
+Xiao_S3_repeater_bridge_espnow
 Xiao_nrf52_repeater
 Xiao_rp2040_repeater
 heltec_rc32_repeater
+heltec_rc32_repeater_bridge_espnow
 heltec_rc32_without_display_repeater
+heltec_rc32_without_display_repeater_bridge_espnow
 heltec_tracker_v2_repeater
+heltec_tracker_v2_repeater_bridge_espnow
 heltec_v4_expansionkit_repeater
 heltec_v4_r8_repeater
 heltec_v4_r8_tft_repeater
 heltec_v4_repeater
+heltec_v4_repeater_bridge_espnow
 heltec_v4_tft_repeater
+heltec_v4_tft_repeater_bridge_espnow
 ikoka_handheld_nrf_e22_30dbm_repeater
 ikoka_nano_nrf_22dbm_repeater
 ikoka_nano_nrf_30dbm_repeater
@@ -106,10 +160,16 @@ ikoka_stick_nrf_22dbm_repeater
 ikoka_stick_nrf_30dbm_repeater
 ikoka_stick_nrf_33dbm_repeater
 meshnology_w12_repeater
+meshnology_w12_repeater_bridge_espnow
 muzi_base_duo_repeater
 muzi_base_uno_repeater
+nibble_screen_connect_repeater_
+nibble_screen_connect_repeater_bridge_espnow_
+nibble_zero_connect_repeater_
+nibble_zero_connect_repeater_bridge_espnow_
 t1000e_repeater
 waveshare_rp2040_lora_repeater
+waveshare_rp2040_lora_repeater_bridge_rs232
 wio-e5-mini_repeater
 wio-e5_repeater
 wio_wm1110_repeater
@@ -123,6 +183,7 @@ GAT562_30S_Mesh_Kit_companion_radio_ble
 GAT562_Mesh_Tracker_Pro_companion_radio_ble
 GAT562_Mesh_Watch13_companion_radio_ble
 Heltec_E213_companion_radio_ble
+Heltec_T190_companion_radio_ble_
 Heltec_WSL3_companion_radio_ble
 Heltec_Wireless_Paper_companion_radio_ble
 Heltec_Wireless_Tracker_companion_radio_ble
@@ -147,11 +208,13 @@ LilyGo_TDeck_companion_radio_ble
 LilyGo_TETH_Elite_sx1262_companion_radio_ble
 LilyGo_TLora_V2_1_1_6_companion_radio_ble
 LilyGo_T_Impulse_Plus_companion_radio_ble
+LilyGo_Tlora_C6_companion_radio_ble_
 M5Stack_Unit_C6L_companion_radio_ble
 MeshTracker_X1_companion_radio_ble
 Mesh_pocket_companion_radio_ble
 Meshadventurer_sx1262_companion_radio_ble
 Meshadventurer_sx1268_companion_radio_ble
+Meshimi_companion_radio_ble_
 Meshtiny_companion_radio_ble
 Minewsemi_me25ls01_companion_radio_ble
 Nano_G2_Ultra_companion_radio_ble
@@ -176,11 +239,14 @@ ThinkNode_M5_companion_radio_ble
 ThinkNode_M6_companion_radio_ble
 ThinkNode_M7_companion_radio_ble
 ThinkNode_M8_companion_radio_ble
+ThinkNode_M9_companion_radio_ble_
+WHY2025_badge_companion_radio_ble_
 Waveshare_S3_LR1121_companion_radio_ble
 WioTrackerL1-1W_companion_radio_ble
 WioTrackerL1Eink_companion_radio_ble
 WioTrackerL1_companion_radio_ble
 Xiao_C3_companion_radio_ble
+Xiao_C6_companion_radio_ble_
 Xiao_S3_WIO_companion_radio_ble
 Xiao_S3_companion_radio_ble
 Xiao_nrf52_companion_radio_ble
@@ -204,6 +270,8 @@ muzi_base_duo_companion_radio_ble
 muzi_base_duo_superIO_companion_radio_ble
 muzi_base_uno_companion_radio_ble
 muzi_base_uno_superIO_companion_radio_ble
+nibble_screen_connect_companion_radio_ble_
+nibble_zero_connect_companion_radio_ble_
 t1000e_companion_radio_ble
 wio_wm1110_companion_radio_ble
 ```
@@ -215,6 +283,7 @@ Ebyte_EoRa-S3_companion_radio_usb
 GAT562_30S_Mesh_Kit_companion_radio_usb
 GAT562_Mesh_Tracker_Pro_companion_radio_usb
 Heltec_E213_companion_radio_usb
+Heltec_T190_companion_radio_usb_
 Heltec_WSL3_companion_radio_usb
 Heltec_Wireless_Paper_companion_radio_usb
 Heltec_Wireless_Tracker_companion_radio_usb
@@ -266,6 +335,7 @@ ThinkNode_M5_companion_radio_usb
 ThinkNode_M6_companion_radio_usb
 ThinkNode_M7_companion_radio_usb
 ThinkNode_M8_companion_radio_usb
+ThinkNode_M9_companion_radio_usb_
 Tiny_Relay_companion_radio_usb
 Waveshare_S3_LR1121_companion_radio_usb
 WioTrackerL1-1W_companion_radio_usb
@@ -293,6 +363,8 @@ ikoka_stick_nrf_33dbm_companion_radio_usb
 meshnology_w12_companion_radio_usb
 muzi_base_duo_companion_radio_usb
 muzi_base_uno_companion_radio_usb
+nibble_screen_connect_companion_radio_usb_
+nibble_zero_connect_companion_radio_usb_
 t1000e_companion_radio_usb
 waveshare_rp2040_lora_companion_radio_usb
 wio-e5-mini_companion_radio_usb
@@ -308,6 +380,7 @@ GAT562_Mesh_EVB_Pro_room_server
 GAT562_Mesh_Tracker_Pro_room_server
 Heltec_E213_room_server
 Heltec_E290_room_server
+Heltec_T190_room_server_
 Heltec_WSL3_room_server
 Heltec_Wireless_Paper_room_server
 Heltec_Wireless_Tracker_room_server
@@ -328,6 +401,7 @@ LilyGo_T3S3_sx1276_room_server
 LilyGo_TBeam_1W_room_server
 LilyGo_TETH_Elite_sx1262_room_server
 LilyGo_TLora_V2_1_1_6_room_server
+LilyGo_Tlora_C6_room_server_
 M5Stack_Unit_C6L_room_server
 MeshTracker_X1_room_server
 Mesh_pocket_room_server
@@ -342,6 +416,7 @@ RAK_11310_room_server
 RAK_3112_room_server
 RAK_3401_room_server
 RAK_4631_room_server
+RAK_4631_room_server_ethernet
 RAK_WisMesh_Tag_room_server
 SenseCap_Solar_room_server
 Station_G2_room_server
@@ -357,6 +432,7 @@ ThinkNode_M5_room_server
 ThinkNode_M6_room_server
 ThinkNode_M7_room_server
 ThinkNode_M8_room_server
+ThinkNode_M9_room_server_
 Waveshare_S3_LR1121_room_server
 WioTrackerL1-1W_room_server
 WioTrackerL1_room_server
@@ -382,6 +458,8 @@ ikoka_stick_nrf_33dbm_room_server
 meshnology_w12_room_server
 muzi_base_duo_room_server
 muzi_base_uno_room_server
+nibble_screen_connect_room_server_
+nibble_zero_connect_room_server_
 t1000e_room_server
 waveshare_rp2040_lora_room_server
 wio_wm1110_room_server

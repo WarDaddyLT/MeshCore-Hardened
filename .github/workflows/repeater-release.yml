@@ -41,7 +41,7 @@ jobs:
             exit 1
           fi
           profile=suite
-          if [[ "$RELEASE_TAG" == repeater-* ]]; then profile=repeater; fi
+          if [[ "$RELEASE_TAG" == repeater-* ]]; then profile=legacy-repeater; fi
           {
             echo "tag=$RELEASE_TAG"
             echo "version=${RELEASE_TAG#*-}"

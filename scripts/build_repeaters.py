@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ["bash", str(ROOT / "build.sh")]
 CHECKSUMS = "SHA256SUMS.txt"
-STANDARD_SUFFIXES = {
+STANDARD_ROLE_MARKERS = {
     "repeater": "_repeater",
     "companion-ble": "_companion_radio_ble",
     "companion-usb": "_companion_radio_usb",
@@ -37,9 +37,14 @@ def firmware_targets(profile):
             raise ValueError("Missing PlatformIO pilot targets: " + ", ".join(missing))
         return sorted(PILOT_TARGETS)
 
-    suffixes = (tuple(STANDARD_SUFFIXES.values()) if profile == "suite"
-                else (STANDARD_SUFFIXES[profile],))
-    targets = sorted(name for name in configured if name.lower().endswith(suffixes))
+    if profile == "legacy-repeater":
+        targets = sorted(name for name in configured if name.lower().endswith("_repeater"))
+    else:
+        roles = (tuple(STANDARD_ROLE_MARKERS.values()) if profile == "suite"
+                 else (STANDARD_ROLE_MARKERS[profile],))
+        targets = sorted(name for name in configured
+                         if any(name.lower().endswith(role) or role + "_" in name.lower()
+                                for role in roles))
     if not targets:
         raise ValueError(f"PlatformIO reported no targets for the {profile} profile")
     return targets
@@ -129,7 +134,8 @@ def build_package(targets, version, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=(*STANDARD_SUFFIXES, "suite", "pilot"), default="repeater",
+    parser.add_argument("--profile", choices=(*STANDARD_ROLE_MARKERS, "suite", "pilot", "legacy-repeater"),
+                        default="legacy-repeater",
                         help="select a standard firmware role, the full release suite, or the bench pilot")
     parser.add_argument("--list", action="store_true", help="list target names and exit")
     parser.add_argument("--check", action="store_true",
@@ -160,7 +166,7 @@ def main():
 
         if not args.version or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", args.version):
             parser.error("provide a version such as v1.18.0-hardened using --version or FIRMWARE_VERSION")
-        family = "repeaters" if args.profile == "repeater" else args.profile
+        family = "repeaters" if args.profile in ("repeater", "legacy-repeater") else args.profile
         destination = args.output or ROOT / "out" / family / args.version
         build_package(targets, args.version, destination.absolute())
         return 0

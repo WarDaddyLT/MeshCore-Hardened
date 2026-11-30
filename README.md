@@ -20,16 +20,15 @@ The [feature and protocol inventory](docs/meshcore-differences.md) lists additio
 
 ## Firmware downloads
 
-**The full release suite covers 354 configured targets** across repeater, Bluetooth companion, USB companion, and room-server firmware. Pick the exact board and role from the [firmware catalog](docs/firmware-catalog.md). The RAK 1W and ThinkNode M5 are the two physical bench repeaters and the nightly development defaults. All configured release roles are available for on-demand builds.
+**The full release suite covers 430 configured targets** across repeater, Bluetooth companion, USB companion, and room-server firmware. Pick the exact board and role from the [firmware catalog](docs/firmware-catalog.md). All configured release roles are available for on-demand builds.
 
 [Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) · [On-demand and nightly builds](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) · [Image formats and release guide](RELEASE.md)
 
 ## Get started
 
-1. **Pick your board and role.** Flash the repeater target for a routing node. Use the Bluetooth or USB companion target for the matching app connection. A standalone room needs the room-server target.
-2. **Download the matching build** and check its SHA-256 against `SHA256SUMS.txt`.
-3. **Back up and flash.** Use the board’s application update procedure to preserve identity and settings. Supported nRF52 bootloaders use UF2 or a serial DFU ZIP. ThinkNode M5 uses an application BIN for an existing compatible layout or a merged BIN for initial installation. [Firmware formats, local builds, and release guide](RELEASE.md)
-4. **Check and configure over USB.** Open the serial console at **115200 baud** with a carriage return line ending. Use the commands below to confirm the firmware, radio settings, filters, and operating mode. Match the network’s radio settings, then use Normal for initial checkout. [Repeater setup and recovery](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
+1. **Download firmware** for your board and role from the [full catalog](docs/firmware-catalog.md). Verify its SHA-256 against `SHA256SUMS.txt`.
+2. **Back up and flash.** Use the board’s application update procedure to preserve identity and settings. Supported nRF52 bootloaders use UF2 or a serial DFU ZIP. ThinkNode M5 uses an application BIN for an existing compatible layout or a merged BIN for initial installation. [Firmware formats, local builds, and release guide](RELEASE.md)
+3. **Configure the repeater over USB.** Open the serial console at **115200 baud** with a carriage return line ending. Use the commands below to confirm the firmware, radio settings, filters, and operating mode. Match the network’s radio settings, then use Normal for initial checkout. [Repeater setup and recovery](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
 
 ```text
 ver
@@ -97,7 +96,7 @@ Hardened enforces these decisions on repeaters you manage. Direct RF reception a
 
 ## Bench results
 
-Testing uses two managed repeaters and two companions on an isolated LoRa bench. The report records firmware hashes, route evidence, and results by mode.
+The isolated LoRa bench uses a RAK 1W and ThinkNode M5 as repeaters, plus two companions. The report records firmware hashes, route evidence, and results by mode.
 
 | What was tested | What the bench observed |
 | --- | --- |
