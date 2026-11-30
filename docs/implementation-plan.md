@@ -86,7 +86,7 @@ PlatformIO reports 81,424 additional flash bytes and 30,992 additional static RA
 | Hardened R2 `firmware.bin` | `f3e75f079c1720e45b90124a0bb2fc98d73e9149f6d1441ab362ea5c706e1edb` |
 | Wio Tracker L1 Pro e-ink USB ADMIN bench `firmware.zip` | `51d8fcd159b013d7ad1d7e6400e82b1c28dcc5170c8288bab1c4dbed8a0c74e3` |
 
-The e-ink ADMIN bench application and the stock Wio Tracker L1 OLED ACTOR both passed USB preflight. The ACTOR reported vendor firmware `G0.1.5S2.3.0M1.18.0`; its installed image hash is unverified. Record installed artifact provenance using the [four-device bench configuration](../scripts/hil/README.md).
+The e-ink ADMIN bench application and the stock Wio Tracker L1 OLED ACTOR both passed USB preflight. On the initial bench, ACTOR reported vendor firmware `G0.1.5S2.3.0M1.18.0` without a verified image hash. See the [Alpha test report](alpha-test-report.md) for current firmware provenance and test results. Record installed artifact provenance using the [four-device bench configuration](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/README.md).
 
 The RAK passed clean-slate commissioning after a USB filesystem reset. It generated a fresh identity and retained the restored ACL, signed Normal policy, and private bench scope after reboot. The [storage issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/103) records the durable write on both populated and fresh storage.
 
@@ -103,7 +103,7 @@ In four-device run `9abdc45866794369a0edef269d2833a2`, both installed Hardened r
 | Bridge input and output | Bridge input enters the delayed receive queue, and bridge output can be selected from RX or TX logging hooks. Treat both as policy boundaries. A bridge connection or injected packet provides no additional proof of the stock packet's original sender. |
 | Locally created packets and policy control | Signed self-adverts, discovery, replies, notices, and sync can enter the dispatcher without going through the ordinary forwarding hook. Apply the budget for their own category and the same radio constraints. Verify authenticated control peers and the policy issuer separately. |
 
-Audit references include [core routing](../src/Mesh.cpp), [radio dispatch](../src/Dispatcher.cpp), [repeater policy](../examples/simple_repeater/MyMesh.cpp), [RS232 bridging](../src/helpers/bridges/RS232Bridge.cpp), and [ESP-NOW bridging](../src/helpers/bridges/ESPNowBridge.cpp). The mode behavior above is the implementation target.
+Audit references include [core routing](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/Mesh.cpp), [radio dispatch](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/Dispatcher.cpp), [repeater policy](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/examples/simple_repeater/MyMesh.cpp), [RS232 bridging](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/bridges/RS232Bridge.cpp), and [ESP-NOW bridging](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/bridges/ESPNowBridge.cpp). The mode behavior above is the implementation target.
 
 ## Policy precedence and recovery
 
