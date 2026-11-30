@@ -139,6 +139,10 @@ private:
   size_t _pilotReceiveLength = 0;
   bool handlePilotReceiveCommand(size_t length);
   mesh::DispatcherAction onRecvPacket(mesh::Packet* packet) override;
+  mesh::Identity _pilotStatusPeer;
+  uint32_t _pilotStatusArmedAt = 0;
+  bool _pilotStatusArmed = false;
+  char _pilotStatusReply[150]{};
 #endif
 public:
   bool advert();
