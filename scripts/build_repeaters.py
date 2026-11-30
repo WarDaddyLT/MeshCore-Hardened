@@ -1,4 +1,4 @@
-"""Build and package the SaveMeshcore repeater target set."""
+"""Build flashable packages for the repeater and authenticated Public pilot profiles."""
 
 import argparse
 from datetime import datetime, timezone
@@ -14,16 +14,26 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ["bash", str(ROOT / "build.sh")]
 CHECKSUMS = "SHA256SUMS.txt"
+PILOT_TARGETS = (
+    "RAK_3401_public_pilot",
+    "ThinkNode_M5_public_pilot",
+    "WioTrackerL1Eink_public_pilot",
+    "WioTrackerL1_public_pilot",
+)
 
 
-def repeater_targets():
-    output = subprocess.check_output(
-        [*BUILD, "get-repeater-firmwares-to-build"], cwd=ROOT, text=True
-    )
-    targets = sorted(output.splitlines())
-    if not targets:
+def firmware_targets(profile):
+    command = "list" if profile == "pilot" else "get-repeater-firmwares-to-build"
+    output = subprocess.check_output([*BUILD, command], cwd=ROOT, text=True)
+    configured = set(output.splitlines())
+    if profile == "pilot":
+        missing = sorted(set(PILOT_TARGETS) - configured)
+        if missing:
+            raise ValueError("Missing PlatformIO pilot targets: " + ", ".join(missing))
+        return sorted(PILOT_TARGETS)
+    if not configured:
         raise ValueError("PlatformIO reported no repeater targets")
-    return targets
+    return sorted(configured)
 
 
 def sha256(path):
@@ -92,7 +102,7 @@ def build_package(targets, version, destination):
                 ),
                 PLATFORMIO_BUILD_DIR=str(build_dir),
             )
-            print(f"Building {len(targets)} repeater targets for {version}-{revision}", flush=True)
+            print(f"Building {len(targets)} firmware targets for {version}-{revision}", flush=True)
             subprocess.run([*BUILD, "build-firmware", *targets], cwd=ROOT, env=env, check=True)
 
             files = sorted(stage.iterdir())
@@ -110,6 +120,8 @@ def build_package(targets, version, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("repeater", "pilot"), default="repeater",
+                        help="select standard Hardened repeaters or the dedicated bench pilot")
     parser.add_argument("--list", action="store_true", help="list target names and exit")
     parser.add_argument("--check", action="store_true",
                         help="compile each selected target and log pass/fail without packaging")
@@ -122,14 +134,14 @@ def main():
     args = parser.parse_args()
 
     try:
-        targets = repeater_targets()
+        targets = firmware_targets(args.profile)
         if args.list:
             print(*targets, sep="\n")
             return
         if args.target:
             unknown = sorted(set(args.target) - set(targets))
             if unknown:
-                parser.error("unknown repeater targets: " + ", ".join(unknown))
+                parser.error("targets outside the selected profile: " + ", ".join(unknown))
             targets = sorted(set(args.target))
 
         if args.check:
@@ -139,11 +151,12 @@ def main():
 
         if not args.version or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", args.version):
             parser.error("provide a version such as v1.18.0-hardened using --version or FIRMWARE_VERSION")
-        destination = args.output or ROOT / "out" / "repeaters" / args.version
+        family = "pilot" if args.profile == "pilot" else "repeaters"
+        destination = args.output or ROOT / "out" / family / args.version
         build_package(targets, args.version, destination.absolute())
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        parser.exit(1, f"Repeater build command failed: {error}\n")
+        parser.exit(1, f"Firmware build command failed: {error}\n")
 
 
 if __name__ == "__main__":

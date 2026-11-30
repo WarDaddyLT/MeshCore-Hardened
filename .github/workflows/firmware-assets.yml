@@ -1,0 +1,74 @@
+name: Build flashable firmware assets
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Standard repeater firmware or isolated authenticated pilot
+        type: choice
+        options: [repeater, pilot]
+        default: repeater
+      targets:
+        description: Space-separated PlatformIO environments (blank uses the profile defaults)
+        type: string
+      version:
+        description: Version label for the artifact filenames
+        type: string
+        default: v1.18.0-hardened-dev
+  pull_request:
+    paths:
+      - '.github/workflows/firmware-assets.yml'
+      - 'scripts/build_repeaters.py'
+      - 'build.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(github.event_name == 'pull_request' && '["repeater", "pilot"]' || format('["{0}"]', inputs.profile || 'repeater')) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build-environment
+      - name: Build selected firmware
+        env:
+          PROFILE: ${{ matrix.profile }}
+          TARGETS: ${{ inputs.targets }}
+          VERSION: ${{ inputs.version || 'v1.18.0-hardened-dev' }}
+        run: |
+          export FIRMWARE_BUILD_DATE=$(git show -s --format=%cs HEAD)
+          args=(--profile "$PROFILE" --version "$VERSION" --output "$RUNNER_TEMP/firmware")
+          if [[ -n "$TARGETS" ]]; then
+            read -r -a targets <<< "$TARGETS"
+            test "${#targets[@]}" -gt 0
+            for target in "${targets[@]}"; do
+              args+=(--target "$target")
+            done
+          elif [[ "$PROFILE" == repeater ]]; then
+            args+=(--target RAK_3401_repeater --target ThinkNode_M5_Repeater)
+          fi
+          bash build.sh build-firmware-assets "${args[@]}"
+          {
+            printf 'Source commit: `%s`\n\n' "$(git rev-parse HEAD)"
+            printf 'Profile: `%s`\n\n' "$PROFILE"
+            printf '```text\n'
+            cat "$RUNNER_TEMP/firmware/SHA256SUMS.txt"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify asset checksums
+        working-directory: ${{ runner.temp }}/firmware
+        run: sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.profile }}-${{ github.sha }}
+          path: ${{ runner.temp }}/firmware/
+          if-no-files-found: error
+          retention-days: 7

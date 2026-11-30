@@ -20,7 +20,29 @@ python3 scripts/package_alpha_candidate.py \
 
 Use the standalone `--suite actor` report from the isolated bench. The output contains both images, `SHA256SUMS.txt`, and an evidence manifest linking the exact images to the stock test run. Include the separate passing Public pilot report and matching companion and repeater hashes in the First Alpha release evidence. The current local command verifies the stock report. Check all release evidence under MSHCHRD-29 before creating a tag or draft.
 
-## GitHub release
+## Downloadable development and nightly builds
+
+Open [Build flashable firmware assets](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) in GitHub Actions. Every night at 02:23 UTC, the workflow builds `RAK_3401_repeater` and `ThinkNode_M5_Repeater` from the current `main` commit. Use **Run workflow** for other targets or a different version label. Select the **repeater** profile for standard Hardened firmware. Enter one or more space-separated PlatformIO targets to override its default pair. Select **pilot** for the dedicated RAK 1W, ThinkNode M5, Wio e-ink, and Wio OLED pilot images. The pilot is for the isolated bench.
+
+Download the ZIP under **Artifacts** on the successful run, then extract it. The ZIP is a download container. For serial DFU use the board-specific `.zip` inside it. Verify the extracted firmware with `shasum -a 256 -c SHA256SUMS.txt` or `sha256sum -c SHA256SUMS.txt`. The run summary lists the full source commit, profile, and checksums. Artifacts expire after seven days. Save the exact files locally when starting validation so they remain available for the release gate.
+
+The same packager is available locally:
+
+```sh
+bash build.sh build-firmware-assets --profile repeater --list
+bash build.sh build-firmware-assets --profile repeater --version v1.18.0-hardened-dev \
+  --target RAK_3401_repeater --target ThinkNode_M5_Repeater --output out/board-assets
+bash build.sh build-firmware-assets --profile pilot --version v1.18.0-hardened-dev \
+  --output out/pilot-assets
+```
+
+An omitted `--target` in the local command builds every environment in the selected profile. Files include the version and commit abbreviation. GitHub's nightly and manual builds run with read-only repository access and attach files to the Actions run.
+
+## Publish the verified Alpha assets
+
+Complete the physical and native gates in [MSHCHRD-29](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) before creating an Alpha tag or draft. Download the exact files whose hashes appear in the acceptance reports. Use the distinct Alpha tag `alpha-vX.Y.Z` so the standard full-matrix workflow does not rebuild them. Upload the verified binaries, their checksums, applicable notices, and release notes to the draft under that tag. Keep standard repeater and lab pilot files identifiable by their environment names. If publishing a selection from a larger package, generate `SHA256SUMS.txt` for that selection and verify each selected digest against the tested evidence first.
+
+## Standard full-matrix GitHub release
 
 Push a release tag such as `repeater-v1.18.0-hardened` or `repeater-v1.18.0-hardened.1` from a commit that contains the release workflow. For an existing tag, run **MeshCore Hardened repeater release** from the Actions tab and enter the tag.
 
