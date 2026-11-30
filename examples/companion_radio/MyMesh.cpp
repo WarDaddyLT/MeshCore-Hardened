@@ -140,7 +140,6 @@
 #define ERR_CODE_TABLE_FULL             3
 #define ERR_CODE_BAD_STATE              4
 #define ERR_CODE_FILE_IO_ERROR          5
-#define ERR_CODE_ILLEGAL_ARG            6
 
 #define MAX_SIGN_DATA_LEN               (8 * 1024) // 8K
 
@@ -1064,6 +1063,7 @@ void MyMesh::startInterface(BaseSerialInterface &serial) {
 
 void MyMesh::handleCmdFrame(size_t len) {
 #ifdef MESHCORE_PUBLIC_PILOT
+  if (handlePilotReceiveCommand(len)) return;
   if (len && cmd_frame[0] == 0xf4) {
     if (len == 1) {
       uint8_t reply[sizeof _pilotStatusReply] = {0xf4};

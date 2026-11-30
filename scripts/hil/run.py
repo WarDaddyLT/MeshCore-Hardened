@@ -1821,7 +1821,7 @@ STOCK_CONTINUITY_DEADLINE_S = 45
 
 
 def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer_check=None, mixed=False,
-                     stock_check=False):
+                     stock_check=False, delivery=False):
     report["pilot_mode"] = mode
     report["pilot_peer_check"] = peer_check
     authorize_target = None
@@ -1833,7 +1833,7 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             run_public_pilot_route(devices, report, config, reverse, None)
             report["samples"].append({"type": "fresh authenticated session after both repeaters rebooted"})
             return
-        run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target, stock_check)
+        run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target, stock_check, delivery)
         if peer_check:
             if peer_check in ("revoke", "reboot"):
                 # Give the configured minute-based rate budgets a full window
@@ -1866,6 +1866,8 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             raise Skip(f"{node.name} has incompatible {subject} policy for this positive case.")
         revision = int(pairs(read(node, "rules status"))["rev"])
         label = f"{node.name} pilot {subject} allow"
+        if delivery:
+            label += f" {fingerprint(key)}"
         report["cleanup"][label] = "inspect rules list for temporary allow"
         try:
             reply = node.cli(f"rules add allow {subject} {key} local")
@@ -1898,6 +1900,8 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
                 grant(node, "client", author)
                 if mode == "locked":
                     grant(node, "repeater", peer.key)
+            if delivery:
+                grant(target, "client", devices["ACTOR"].key)
         for node in ((target,) if mixed else repeaters):
             touched.append(node)
             report["cleanup"][f"{node.name} pilot mode"] = "restore original mode"
@@ -1925,15 +1929,20 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             raise Failure("Temporary pilot policy cleanup failed. See report cleanup.")
 
 
-def run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target=None, stock_check=False):
+def run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target=None, stock_check=False,
+                           delivery=False):
     report["quiet_fixture"] = quiet_fixture(devices, config)
     origin, target = (devices[role] for role in (("R2", "R1") if reverse else REPEATERS))
     admin = devices["ADMIN"]
+    recipient = devices["ACTOR"] if delivery else None
     report["pilot_route"] = [admin.name, origin.name, target.name]
+    if recipient:
+        report["pilot_route"].append("RECIPIENT")
     active_scope = token_hex(16)
     reference = struct.pack("<I", 1)
     author = reference.hex() + admin.key + origin.key
     touched = []
+    recipient_configured = False
     def stats(device):
         return read_pinned_repeater(device, config, report, lambda entry: pairs(entry.cli("pilot stats")))
 
@@ -1946,6 +1955,19 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
         raise Failure(f"Timed out waiting for {description}.")
 
     try:
+        if recipient:
+            slot = config["bench_channel_slots"]["ACTOR"]
+            image = config["roles"]["ACTOR"]
+            if not re.fullmatch(r"[0-9a-fA-F]{64}", image.get("firmware_sha256", "")):
+                raise Skip("Record the installed pilot recipient image in the dedicated fixture.")
+            try:
+                recipient.request(b"\xf3", 0)
+            except Failure:
+                raise Skip("The second companion is running stock firmware. Use a dedicated pilot recipient fixture.") from None
+            recipient_configured = True
+            setup = (bytes((0xf1, slot)) + bytes.fromhex(active_scope + target.key + admin.key + origin.key)
+                     + reference)
+            recipient.request(setup, 0)
         for node, peer in ((origin, target), (target, origin)):
             if "session" not in stats(node):
                 raise Skip(f"{node.name} does not expose the Public pilot firmware.")
@@ -1967,6 +1989,11 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
             return
         wait_until(lambda: all(stats(node)["session"] == "1" for node in (origin, target)), "both authenticated peers")
         report["samples"].append({"type": "directed peer setup", "R1": "authenticated", "R2": "authenticated"})
+        if recipient:
+            if target.cli(f"pilot delivery {recipient.key}") != "OK" or target.cli("pilot delivery-connect") != "OK":
+                raise Failure(f"{target.name} did not start the recipient session.")
+            wait_until(lambda: recipient.request(b"\xf2", 0xf2)[1] == 1 and stats(target)["egress"] == "1",
+                       "both endpoints of the authenticated recipient link")
 
         def pin_sender():
             admin.usb.close()
@@ -2020,6 +2047,19 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
             raise Failure("The repeaters did not confirm distinct client ingress and directed handoff.")
         report["samples"].append({"type": "authenticated client ingress and directed handoff",
                                   origin.name: sent, target.name: received})
+        if recipient:
+            def delivery_state():
+                reply = recipient.request(b"\xf2", 0xf2)
+                if len(reply) < 10:
+                    raise Failure("Recipient returned an incomplete delivery record.")
+                return (*struct.unpack_from("<II", reply, 2), reply[10:])
+
+            wait_until(lambda: delivery_state()[1] == counter, "the authenticated application receipt")
+            count, last, text = delivery_state()
+            if count != 1 or text != b"Bench Client A: HIL authenticated pilot" or received["sent"] != "1":
+                raise Failure("The receiving companion did not verify and deliver exactly one matching pilot message.")
+            report["samples"].append({"type": "authenticated recipient application delivery",
+                                      "count": count, "author_counter": last, "text_matches": True})
         if peer_check in ("revoke", "reboot"):
             restart_commands = (f"pilot scope {active_scope}", f"pilot author {author}",
                                 f"pilot peer {origin.key}") if peer_check == "reboot" else ()
@@ -2032,6 +2072,12 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
             check_pilot_stock_continuity(devices["ACTOR"], origin, target, report, config,
                                          counter, send, wait_until, stats, baseline_s)
     finally:
+        if recipient_configured:
+            try:
+                recipient.request(b"\xf3", 0)
+                report["cleanup"]["pilot recipient"] = "pilot stopped"
+            except (Failure, OSError, serial.SerialException):
+                report["cleanup"]["pilot recipient"] = "pilot stop unconfirmed"
         for node in touched:
             try:
                 reply = read_pinned_repeater(node, config, report, lambda entry: entry.cli("pilot stop"))
@@ -2040,7 +2086,8 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
                 report["cleanup"][node.name] = "pilot stopped"
             except (Failure, OSError, serial.SerialException):
                 report["cleanup"][node.name] = "pilot stop unconfirmed"
-        if any(report["cleanup"][node.name] != "pilot stopped" for node in touched):
+        if any(report["cleanup"][node.name] != "pilot stopped" for node in touched) or (
+                recipient_configured and report["cleanup"]["pilot recipient"] != "pilot stopped"):
             raise Failure("The pilot cleanup could not be confirmed.")
 
 
@@ -2255,6 +2302,8 @@ def main():
                         help="Check the private channel and scope during USB preflight.")
     parser.add_argument("--pilot-reverse", action="store_true",
                         help="Use ThinkNode ingress and RAK handoff receipt in the public pilot.")
+    parser.add_argument("--pilot-recipient", action="store_true",
+                        help="Require authenticated application receipt on a second pilot companion.")
     parser.add_argument("--pilot-mode", choices=("normal", "protected", "locked"), default="normal",
                         help="Run the public pilot with temporary local policy for this mode.")
     parser.add_argument("--pilot-peer-check", choices=("unknown", "revoke", "reboot", "restart"),
@@ -2276,12 +2325,14 @@ def main():
     if args.enrollment_free_contact_slots and args.suite != "enrollment-policy":
         parser.error("--enrollment-free-contact-slots requires --suite enrollment-policy")
     if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check
-            or args.pilot_mixed_mode or args.pilot_stock_check) and args.suite != "public-pilot":
+            or args.pilot_mixed_mode or args.pilot_stock_check or args.pilot_recipient) and args.suite != "public-pilot":
         parser.error("Pilot options require --suite public-pilot")
     if args.pilot_mixed_mode and (args.pilot_mode == "normal" or args.pilot_peer_check):
         parser.error("--pilot-mixed-mode requires Protected or Locked and a separate run from peer checks")
     if args.pilot_stock_check and (args.pilot_peer_check or args.pilot_mixed_mode):
         parser.error("Use a separate run for stock continuity")
+    if args.pilot_recipient and (args.pilot_peer_check or args.pilot_mixed_mode or args.pilot_stock_check):
+        parser.error("Use a separate run for recipient delivery")
     if args.check_quiet_config and not args.preflight:
         parser.error("--check-quiet-config requires --preflight")
     if args.baseline and not (args.preflight or args.suite in ("quiet", "quiet-probe")):
@@ -2394,9 +2445,11 @@ def main():
                     report["isolated_rf"] = True
                     run_public_pilot(devices, report, config, reverse=args.pilot_reverse, mode=args.pilot_mode,
                                      peer_check=args.pilot_peer_check, mixed=args.pilot_mixed_mode,
-                                     stock_check=args.pilot_stock_check)
+                                     stock_check=args.pilot_stock_check, delivery=args.pilot_recipient)
                     route = " → ".join(report["pilot_route"])
-                    if args.pilot_stock_check:
+                    if args.pilot_recipient:
+                        reason = f"Confirmed authenticated recipient delivery on {route}."
+                    elif args.pilot_stock_check:
                         reason = f"Authenticated forwarding continued during bounded stock traffic on {route}."
                     elif args.pilot_peer_check:
                         reason = f"Peer policy check and restored authenticated handoff passed on {route}."
