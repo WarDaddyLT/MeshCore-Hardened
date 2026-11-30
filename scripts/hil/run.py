@@ -1617,6 +1617,8 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, stock_c
             for command in commands:
                 if node.cli(command) != "OK":
                     raise Failure(f"{node.name} did not accept the local pilot configuration.")
+        if probation_hour is not None:
+            check_pilot_probation_window(origin, admin, probation_hour, config, report)
         if origin.cli("pilot connect") != "OK":
             raise Failure(f"{origin.name} did not queue pilot session setup.")
         if peer_check == "unknown":
@@ -1851,7 +1853,7 @@ def start_pilot_probation(origin, peer, admin, prior_key, config, report, counte
             raise Failure("C7 could not confirm temporary policy cleanup.")
 
 
-def sample_pilot_probation(origin, target, admin, hour, config, report, counter, send, wait_until, stats):
+def check_pilot_probation_window(origin, admin, hour, config, report):
     def read(command):
         return read_pinned_repeater(origin, config, report, lambda node: node.cli(command))
 
@@ -1859,8 +1861,21 @@ def sample_pilot_probation(origin, target, admin, hour, config, report, counter,
     probation = pairs(read("pilot probation"))
     remaining = int(probation.get("remaining-seconds", -1))
     expected_remaining = (72 - hour) * 3600
-    if candidate.get("trust") != "unknown" or not max(0, expected_remaining - 300) <= remaining <= expected_remaining:
-        raise Skip(f"C7 hour {hour} requires an unlisted replacement within its physical checkpoint window.")
+    report["pilot_probation_window"] = {"hour": hour, "remaining_seconds": remaining}
+    if candidate.get("trust") != "unknown" or remaining < 0:
+        raise Skip(f"C7 hour {hour} requires a stored probation record for an unlisted replacement.")
+    if remaining > expected_remaining:
+        raise Skip(f"C7 hour {hour} is {remaining - expected_remaining} seconds away on the repeater clock.")
+    if remaining < max(0, expected_remaining - 300):
+        raise Skip(f"C7 hour {hour} is outside its five-minute physical checkpoint window.")
+    return remaining
+
+
+def sample_pilot_probation(origin, target, admin, hour, config, report, counter, send, wait_until, stats):
+    def read(command):
+        return read_pinned_repeater(origin, config, report, lambda node: node.cli(command))
+
+    remaining = check_pilot_probation_window(origin, admin, hour, config, report)
     starting = pairs(read("rules subnet mode"))
     label = f"{origin.name} C7 checkpoint mode"
     report["cleanup"][label] = "restore starting mode"
