@@ -86,32 +86,37 @@ def main():
     parser.add_argument("--esptool", type=Path, required=True)
     parser.add_argument("--observer", type=Path,
                         help="Restore private settings on the pinned e-ink if DFU changes its MeshCore key.")
-    parser.add_argument("--repeaters-only", action="store_true",
+    install = parser.add_mutually_exclusive_group()
+    install.add_argument("--repeaters-only", action="store_true",
                         help="Keep the already-pinned ADMIN application and install the two repeater images.")
+    install.add_argument("--admin-only", action="store_true",
+                         help="Keep both pinned repeater images and install only the e-ink application.")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--isolated-rf", action="store_true", required=True)
     args = parser.parse_args()
     if not re.fullmatch("[0-9a-f]{40}", args.commit) or args.output_config.exists():
         parser.error("Supply a full firmware commit and a fresh output config.")
-    images = {
-        "R1": args.build_dir / R1_ENV / "firmware.zip",
-        "R2": args.build_dir / R2_ENV / "firmware.bin",
-    }
+    images = {}
+    if not args.admin_only:
+        images["R1"] = args.build_dir / R1_ENV / "firmware.zip"
+        images["R2"] = args.build_dir / R2_ENV / "firmware.bin"
     if not args.repeaters_only:
         images["ADMIN"] = args.build_dir / ADMIN_ENV / "firmware.zip"
     digests = {role: sha256(image.read_bytes()).hexdigest() for role, image in images.items()}
     for role in ("R1", "ADMIN"):
         if role in images:
             verified_package(images[role], digests[role])
-    verify_image(images["R2"], digests["R2"])
+    if "R2" in images:
+        verify_image(images["R2"], digests["R2"])
     config = json.loads(args.config.read_text())
     if not config.get("direct_adverts_only") or not config.get("private_channel_only"):
         raise Failure("Use the private-only, direct-advert bench config.")
-    if args.repeaters_only:
-        admin = config["roles"]["ADMIN"]
-        if (not re.fullmatch(r"[0-9a-f]{40}", admin.get("firmware_git_sha", ""))
-                or not re.fullmatch(r"[0-9a-f]{64}", admin.get("firmware_sha256", ""))):
-            raise Failure("Record the pinned ADMIN pilot image before installing only the repeaters.")
+    for role in ("R1", "R2", "ADMIN"):
+        pinned = config["roles"][role]
+        if role not in images and (
+                not re.fullmatch(r"[0-9a-f]{40}", pinned.get("firmware_git_sha", ""))
+                or not re.fullmatch(r"[0-9a-f]{64}", pinned.get("firmware_sha256", ""))):
+            raise Failure(f"Record the pinned {role} pilot image before installing only the selected devices.")
     selected = select_ports(config)
     bindings = {port.device: port for port in ports()}
     with ExitStack() as stack:
@@ -127,10 +132,11 @@ def main():
     if bindings[selected["R1"]].vid != 0x239a or bindings[selected["ADMIN"]].vid != 0x2886:
         raise Failure("Pilot pinning expects the RAK and e-ink USB endpoints.")
 
-    flash_rak(bindings[selected["R1"]], images["R1"], args.nrfutil, digests["R1"])
-    print("R1 application programmed.", flush=True)
-    flash_r2(selected["R2"], args.build_dir / R2_ENV, images["R2"], digests["R2"], args.esptool)
-    print("R2 application programmed and verified.", flush=True)
+    if "R1" in images:
+        flash_rak(bindings[selected["R1"]], images["R1"], args.nrfutil, digests["R1"])
+        print("R1 application programmed.", flush=True)
+        flash_r2(selected["R2"], args.build_dir / R2_ENV, images["R2"], digests["R2"], args.esptool)
+        print("R2 application programmed and verified.", flush=True)
     if not args.repeaters_only:
         flash_admin(bindings[selected["ADMIN"]], images["ADMIN"], args.nrfutil, digests["ADMIN"])
         print("ADMIN application programmed.", flush=True)

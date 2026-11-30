@@ -535,6 +535,13 @@ void MyMesh::onMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t 
 
 void MyMesh::onCommandDataRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t sender_timestamp, const char *text) {
   markConnectionActive(from); // in case this is from a server, and we have a connection
+#ifdef MESHCORE_PUBLIC_PILOT
+  if (_pilotStatusArmed && pkt && pkt->received_over_radio && millis() - _pilotStatusArmedAt < 30000
+      && _pilotStatusPeer.matches(from.id) && strncmp(text, "rev=", 4) == 0) {
+    StrHelper::strzcpy(_pilotStatusReply, text, sizeof _pilotStatusReply);
+    _pilotStatusArmed = false;
+  }
+#endif
   queueMessage(from, TXT_TYPE_CLI_DATA, pkt, sender_timestamp, NULL, 0, text);
 }
 
@@ -1057,6 +1064,27 @@ void MyMesh::startInterface(BaseSerialInterface &serial) {
 
 void MyMesh::handleCmdFrame(size_t len) {
 #ifdef MESHCORE_PUBLIC_PILOT
+  if (len && cmd_frame[0] == 0xf4) {
+    if (len == 1) {
+      uint8_t reply[sizeof _pilotStatusReply] = {0xf4};
+      const size_t size = strlen(_pilotStatusReply);
+      memcpy(reply + 1, _pilotStatusReply, size);
+      _serial->writeFrame(reply, 1 + size);
+    } else if (len == 2 && cmd_frame[1] == 0) {
+      _pilotStatusArmed = false;
+      memset(_pilotStatusReply, 0, sizeof _pilotStatusReply);
+      writeOKFrame();
+    } else if (len == 1 + PUB_KEY_SIZE && !mesh::Utils::isZeroes(cmd_frame + 1, PUB_KEY_SIZE)) {
+      _pilotStatusPeer = mesh::Identity(cmd_frame + 1);
+      _pilotStatusArmedAt = millis();
+      _pilotStatusArmed = true;
+      memset(_pilotStatusReply, 0, sizeof _pilotStatusReply);
+      writeOKFrame();
+    } else {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+    }
+    return;
+  }
   if (cmd_frame[0] == 0xf0) {
     namespace pilot = mesh::authenticated_public;
     // Private channel slot, scope, ingress key, author reference, counter, text.
