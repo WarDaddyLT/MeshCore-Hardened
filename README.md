@@ -6,7 +6,7 @@
 
 **Keep legitimate messages moving through the repeaters you manage.** MeshCore Hardened adds practical controls for spam, floods, and misconfigured devices on LoRa meshes. Operators can filter traffic, restrict verified clients and peers, and check what a repeater actually forwarded or dropped. Stock MeshCore companions and apps continue to use ordinary messaging in **Normal** mode.
 
-[Firmware catalog](docs/firmware-catalog.md) · [Get started](#get-started) · [Operator guide](docs/operator-guide.md) · [Features and commands](#features-and-commands) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
+[Firmware catalog](docs/firmware-catalog.md) · [Get started](#get-started) · [Operator guide](docs/operator-guide.md) · [Features and commands](#features-and-commands) · [Common incidents](#respond-to-common-incidents) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
 
 ## What you get
 
@@ -73,6 +73,21 @@ Use `rules add deny client <full-public-key> local` to deny a verified client. U
 | **Diagnostics and recovery** | Use `rules status`, `rules drops`, and `rules work` for policy and forwarding diagnostics. Use `rules recovery` over USB if stored policy cannot be verified. |
 
 For First Alpha, apply and verify local rules on each repeater that should enforce them. The optional read-only admin room and post-Alpha shared-policy features are described in the [Hardened CLI guide](docs/hardened-repeater-cli.md).
+
+## Respond to common incidents
+
+| Situation | What to do | Expected outcome |
+| --- | --- | --- |
+| You know the public key of an abusive client or misconfigured device. | Check it with `rules device client <key>`. Run `rules add deny client <key> local` on each repeater that should enforce the ban. Verify the decision and save the returned rule ID. | Those repeaters block eligible traffic attributable to the key. The deny wins over an allow. |
+| A trusted repeater should stop carrying protected traffic. | Run `rules add deny repeater <key> local` on each managed repeater that should reject it. Verify with `rules device repeater <key>`. | Authenticated pilot links from that peer are refused where the deny applies. Ordinary legacy transit still follows its observable packet policy. |
+| Spam is on stock Public, or it carries no verifiable sender key. | Use `filter public on` for stock Public. For category-wide pressure, use `rules traffic category group-text limit 30`. Check `rules drops group-text` and test ordinary messaging you still want to carry. | The repeater filters Public or caps group-text forwarding. Unattributed senders in the same category share its budget. |
+| A bad actor floods with data or raw custom packets. | Check `filter data` and enable it with `filter data on` if appropriate. Check `rules drops` and confirm an unaffected traffic class still forwards. | The inherited filter drops group data, reserved unsigned types, and raw custom traffic without applying a blanket group-text ban. |
+| A banned client keeps returning with new keys. | Use `rules mode protected` and check `rules device client <new-key>` after a fresh signed advert. Use `rules freeze start 60` to pause new automatic enrollment for 60 minutes if the incident is active. | A replacement starts at zero probation allowance. During the freeze, new automatic probation and password enrollment are held. |
+| You need to contain an incident around one repeater. | First add local allows for the verified keys you want to keep. Run `rules mode locked` on that repeater and verify `rules status`. Restore with `rules mode normal` when ready. | That repeater forwards only eligible attributable traffic from explicitly approved keys. Apply the same policy separately on any other repeater that needs it. |
+| An administrator loses a radio or knows an old enrollment password. | Over USB, run `setperm <key> 0` and confirm with `get acl`. Rotate the enrollment password with `password <new-password>` or clear it with `password`. | The old key loses administrator authority. The old password can no longer enroll it again in Normal. |
+| The repeater holds forwarding after a storage problem. | Over USB, run `rules recovery`. If a verified revision is available, run `rules recover <revision>`, review `rules list` and `rules status`, then run `rules resume`. | Forwarding resumes with the reviewed rules once recovery is complete. |
+
+Hardened enforces these decisions on repeaters you manage. Direct RF reception and unmanaged repeaters can still carry traffic outside that policy. See the [operator guide](docs/operator-guide.md) for setup, verification, and rollback examples.
 
 ## Messaging compatibility
 
