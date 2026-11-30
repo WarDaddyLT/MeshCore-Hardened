@@ -291,24 +291,11 @@ jobs:
           SOURCE_COMMIT: ${{ needs.prepare.outputs.commit }}
         run: |
           set -o pipefail
-          assets="$RUNNER_TEMP/release-assets"
-          mkdir "$assets"
-          cd "$RUNNER_TEMP/candidate"
-          sha256sum -c SHA256SUMS.txt
-          grep -Fx "Source commit: $SOURCE_COMMIT" BUILD.txt
-          cp RELEASE-NOTES.md LICENSE.txt LICENSE-ed25519.txt BUILD.txt "$assets"
-          zip -q "$assets/meshcore-standard-$VERSION.zip" ./*
-          cd "$RUNNER_TEMP/candidate-pilot"
-          sha256sum -c SHA256SUMS.txt
-          cp "$assets/"LICENSE*.txt .
-          cp "$assets/BUILD.txt" .
-          sha256sum BUILD.txt LICENSE.txt LICENSE-ed25519.txt >> SHA256SUMS.txt
-          zip -q "$assets/meshcore-isolated-pilot-$VERSION.zip" ./*
-          cd "$assets"
-          unzip -tq "meshcore-standard-$VERSION.zip"
-          unzip -tq "meshcore-isolated-pilot-$VERSION.zip"
-          sha256sum ./*.zip BUILD.txt LICENSE*.txt RELEASE-NOTES.md > SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
+          standard="$RUNNER_TEMP/candidate"
+          pilot="$RUNNER_TEMP/candidate-pilot"
+          (cd "$standard" && sha256sum -c SHA256SUMS.txt)
+          (cd "$pilot" && sha256sum -c SHA256SUMS.txt)
+          grep -Fx "Source commit: $SOURCE_COMMIT" "$standard/BUILD.txt"
 
           tag_ref="refs/tags/$VERSION"
           gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" | jq -e \
@@ -317,9 +304,9 @@ jobs:
           marker="<!-- Source commit: $SOURCE_COMMIT -->"
           {
             printf '%s\n\n' "$marker"
-            cat BUILD.txt
+            cat "$standard/BUILD.txt"
             printf '\n'
-            cat RELEASE-NOTES.md
+            cat "$standard/RELEASE-NOTES.md"
           } > "$RUNNER_TEMP/github-release-notes.md"
           if existing=$(gh release view "$VERSION" --json isDraft,isPrerelease,body,targetCommitish); then
             jq -e --arg sha "$SOURCE_COMMIT" --arg marker "$marker" \
@@ -329,15 +316,18 @@ jobs:
             gh release create "$VERSION" --target "$SOURCE_COMMIT" --draft --prerelease --latest=false \
               --title "MeshCore Hardened $VERSION" --notes-file "$RUNNER_TEMP/github-release-notes.md"
           fi
-          gh release upload "$VERSION" --clobber ./*
-          uploaded=$(gh release view "$VERSION" --json assets)
-          for file in ./*; do
-            jq -e --arg name "${file#./}" --argjson size "$(stat -c %s "$file")" \
-              'any(.assets[]; .name == $name and .size == $size)' <<< "$uploaded" > /dev/null
+          notices=("$standard/LICENSE.txt" "$standard/LICENSE-ed25519.txt")
+          gh release upload "$VERSION" --clobber "${notices[@]}"
+          release_id=$(gh release view "$VERSION" --json databaseId --jq .databaseId)
+          uploaded=$(gh api --paginate --slurp "repos/$GH_REPO/releases/$release_id/assets?per_page=100")
+          for file in "${notices[@]}"; do
+            digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+            jq -e --arg name "${file##*/}" --arg digest "sha256:$digest" \
+              'any(.[][]; .name == $name and .digest == $digest)' <<< "$uploaded" > /dev/null
           done
           python3 "$GITHUB_WORKSPACE/scripts/upload_release_firmware.py" \
-            --version "$VERSION" --revision "$SOURCE_COMMIT" --manifest "$assets/FIRMWARE-SHA256SUMS.txt" \
-            "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/candidate-pilot"
+            --version "$VERSION" --revision "$SOURCE_COMMIT" --manifest "$RUNNER_TEMP/FIRMWARE-SHA256SUMS.txt" \
+            "$standard" "$pilot"
           gh release edit "$VERSION" --draft=false --prerelease --latest=false
           gh release view "$VERSION" --json url,isDraft,isPrerelease \
             --jq 'select(.isPrerelease and (.isDraft | not)) | .url' | tee -a "$GITHUB_STEP_SUMMARY"
