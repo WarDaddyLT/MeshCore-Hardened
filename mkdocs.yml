@@ -16,3 +16,6 @@ theme:
 
 extra_css:
   - _stylesheets/extra.css
+
+hooks:
+  - scripts/mkdocs_home.py
