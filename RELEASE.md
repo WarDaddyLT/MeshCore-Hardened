@@ -2,6 +2,8 @@
 
 ## First Alpha candidate
 
+On the published GitHub prerelease, choose the individual firmware file under **Assets** for your exact board and role. Verify that file using `FIRMWARE-SHA256SUMS.txt`. The standard and isolated pilot ZIPs remain available for bulk download. The release workflow's `attach_candidate_files` option can add or resume individual uploads for an existing mutable candidate from its verified ZIPs.
+
 To build the full candidate in GitHub Actions, open [MeshCore firmware suite release](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/repeater-release.yml), select the source branch, enter `v1.18.0-hardened-alpha-rc1` in `candidate_version`, and leave the release tag blank. The candidate workflow uses the branch's commit at dispatch and requires a matching Markdown file in [release notes](docs/release-notes/). Download the combined firmware, checksums, release notes, and build record from the successful run's **Artifacts** section. The artifact is retained for 30 days. Build the isolated pilot separately from the same source commit using the `pilot` profile below. Preserve the downloaded images for hardware acceptance.
 
 For Alpha RC1, the maintainer approved the existing physical matrix and results as sufficient for prerelease publication. On the default branch, select `publish_candidate` to build the isolated pilot alongside the full standard suite. GitHub Actions verifies both ZIPs and attaches them, the notes, the build record, and checksums before publishing the prerelease. Extract the ZIP for your firmware suite and choose your exact board and role from the catalog. This approval applies only to RC1. [Release evidence and approval](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29)
