@@ -35,7 +35,7 @@ C2 covers the management return path. C3 requires a pilot-capable receiving endp
 | C7 | Replacement key after a ban | E-ink with a separate bench credential → R1 | Key follows Normal admission and budgets | Unapproved key is refused. An eligible approved new key starts at zero allowance and progresses linearly over 72 hours | Key is refused until explicitly allowlisted |
 | C8 | Unauthorized management and login-based enrollment policy | ACTOR ↔ R1, then ACTOR ↔ R2 | Unauthorized read is refused. Configured stock admin login remains available with valid credentials | Unauthorized read is refused. Disabled password enrollment cannot add a key. Existing approved admin retains access | Same as Protected with enrollment disabled |
 
-For C6, use a verifiably attributable stock packet for the stock case and a temporary pilot credential for signed group-text revocation. Record C7 at first observation and at 24, 48, and 72 hours. Check that reboot grants no extra allowance. Keep accelerated-clock evidence separate from elapsed-time evidence.
+For C6, use a verifiably attributable stock packet for the stock case and a temporary pilot credential for signed group-text revocation. For Alpha, verify C7 first observation, strict-mode refusal, zero initial forwarding allowance, and persistence across reboot on the physical bench. Verify the 24-, 48-, and 72-hour forwarding allowances in native tests. Physical elapsed-time samples are optional follow-up and must be recorded separately.
 
 ## Repeater and repeater
 
@@ -83,7 +83,7 @@ Use the [bench runner and report guide](scripts/hil/README.md). The existing `pu
 | R6 and R8 in all three modes | **PASS** on repeater firmware `cd9c629`. After the RAK committed the ThinkNode deny, the ThinkNode queued a fresh handoff and the RAK refused it without advancing its accepted counter. After removing the temporary rule, a fresh trusted session and handoff passed. |
 | R7 in all three modes | **PASS** on repeater firmware `cd9c629`. After reboot, the RAK read back the existing ThinkNode deny and refused a fresh directed handoff in each mode. A trusted handoff passed after cleanup. |
 | Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
-| C7 | See its test branch for the initial observation and reboot evidence. |
+| C7 first observation and reboot | **PASS on repeater pilot `0879386`.** The new key forwarded in Normal, was refused without approval in Protected and Locked, and started Protected probation with zero forwarding allowance after explicit approval. The entry survived the RAK reboot. Run evidence started at 2026-11-29 22:59:30 UTC. The 24-, 48-, and 72-hour allowances are covered by native tests. The optional physical elapsed-time samples were not run. |
 | Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
 
 The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.

@@ -348,6 +348,37 @@ TEST(HardenedPolicy, ProtectedProbationFollowsTheSeventyTwoHourRamp) {
   }
 }
 
+TEST(HardenedPolicy, VerifiedPilotProbationStartsAtZeroAndRestartsFromDurableElapsedTime) {
+  uint8_t key[PUB_KEY_SIZE] = {7};
+  probation::Ledger ledger;
+  probation::Snapshot stored{};
+  const auto unknown = [](const uint8_t*, uint8_t) { return false; };
+  ledger.begin(stored);
+  EXPECT_FALSE(ledger.admitVerified(key, RuleStore::Client, 0, unknown, false));
+  EXPECT_EQ(ledger.hoursRemaining(key, 0), -1);
+  EXPECT_FALSE(ledger.admitVerified(key, RuleStore::Client, 0, unknown));
+  EXPECT_EQ(ledger.hoursRemaining(key, 0), 72);
+  ledger.checkpoint(60000, [&](const probation::Snapshot& next) {
+    stored = next;
+    return true;
+  });
+  ASSERT_TRUE(stored.valid());
+  ASSERT_EQ(stored.elapsed.get(), 60u);
+
+  constexpr unsigned expected[] = {0, 2, 4, 6};
+  for (unsigned day = 0; day < 4; ++day) {
+    probation::Ledger resumed;
+    resumed.begin(stored, 1000);
+    EXPECT_EQ(resumed.hoursRemaining(key, 1000), 72);
+    const uint64_t uptime = day ? 1000 + uint64_t(day) * 86400000 - 60000 : 1000;
+    unsigned forwarded = 0;
+    for (unsigned i = 0; i < probation::PerKeyPerMinute; ++i) {
+      forwarded += resumed.admitVerified(key, RuleStore::Client, uptime, unknown);
+    }
+    EXPECT_EQ(forwarded, expected[day]) << "day " << day;
+  }
+}
+
 TEST(HardenedPolicy, AirtimeAndCategoryBudgetsLeaveIndependentCapacity) {
   forward_traffic::Policy policy{};
   policy.categories[forward_traffic::GroupText].set(1);

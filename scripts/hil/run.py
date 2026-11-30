@@ -1821,7 +1821,8 @@ STOCK_CONTINUITY_DEADLINE_S = 45
 
 
 def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer_check=None, mixed=False,
-                     stock_check=False, stock_deny=False, signed_deny=False, delivery=False):
+                     stock_check=False, stock_deny=False, signed_deny=False, delivery=False,
+                     prior_key=None, probation_hour=None):
     report["pilot_mode"] = mode
     report["pilot_peer_check"] = peer_check
     authorize_target = None
@@ -1836,7 +1837,7 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             return
         run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target,
                                stock_check=stock_check, stock_deny=stock_deny, deny_target=deny_target,
-                               delivery=delivery)
+                               delivery=delivery, prior_key=prior_key, probation_hour=probation_hour)
         if peer_check:
             if peer_check in ("revoke", "reboot"):
                 # Give the configured minute-based rate budgets a full window
@@ -1943,7 +1944,8 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
 
 
 def run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target=None,
-                           stock_check=False, stock_deny=False, deny_target=None, delivery=False):
+                           stock_check=False, stock_deny=False, deny_target=None, delivery=False,
+                           prior_key=None, probation_hour=None):
     report["quiet_fixture"] = quiet_fixture(devices, config)
     origin, target = (devices[role] for role in (("R2", "R1") if reverse else REPEATERS))
     admin = devices["ADMIN"]
@@ -1991,6 +1993,8 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
             for command in commands:
                 if node.cli(command) != "OK":
                     raise Failure(f"{node.name} did not accept the local pilot configuration.")
+        if probation_hour is not None:
+            check_pilot_probation_window(origin, admin, probation_hour, config, report)
         if origin.cli("pilot connect") != "OK":
             raise Failure(f"{origin.name} did not queue pilot session setup.")
         if peer_check == "unknown":
@@ -2081,6 +2085,10 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
             time.sleep(60)
             observe_author_refusal(origin, target, report, config, counter + 1, send, wait_until, stats,
                                    "local author deny stopped the signed handoff")
+        if prior_key:
+            start_pilot_probation(origin, target, admin, prior_key, config, report, counter, send, wait_until, stats)
+        if probation_hour is not None:
+            sample_pilot_probation(origin, target, admin, probation_hour, config, report, counter, send, wait_until, stats)
         if peer_check in ("revoke", "reboot"):
             restart_commands = (f"pilot scope {active_scope}", f"pilot author {author}",
                                 f"pilot peer {origin.key}") if peer_check == "reboot" else ()
@@ -2191,6 +2199,172 @@ def check_pilot_stock_continuity(actor, origin, target, report, config, counter,
     report["samples"].append({"type": "approved client during and after stock traffic",
                               "duration_before_s": baseline_s, "duration_during_s": during_s, "duration_after_s": after_s,
                               "stock_counters_before": before, "stock_counters_after": after})
+
+
+def start_pilot_probation(origin, peer, admin, prior_key, config, report, counter, send, wait_until, stats):
+    if prior_key == admin.key:
+        raise Skip("C7 requires two distinct bench credentials.")
+
+    def read(command):
+        return read_pinned_repeater(origin, config, report, lambda node: node.cli(command))
+
+    def trust(subject, key):
+        return pairs(read(f"rules device {subject} {key}"))
+
+    def change_mode(mode):
+        if read(f"rules mode {mode}") != "OK" or pairs(read("rules subnet mode")).get("effective") != mode:
+            raise Failure(f"{origin.name} did not enter {mode} for C7.")
+
+    candidate = trust("client", admin.key)
+    if candidate.get("trust") != "unknown" or "probation-hours" in candidate:
+        raise Skip("C7 first observation requires an unlisted replacement key without an existing probation record.")
+    status = pairs(read("pilot probation"))
+    if status.get("remaining-seconds") != "-1" or status.get("approved") != "0":
+        raise Skip("C7 requires the probation-capable firmware and a fresh local scope.")
+    starting = pairs(read("rules subnet mode"))
+    rules = []
+    report["cleanup"][f"{origin.name} C7 mode"] = "restore starting mode"
+
+    def add(kind, subject, key):
+        rev = int(pairs(read("rules status"))["rev"])
+        label = f"{origin.name} C7 {subject} {kind}"
+        report["cleanup"][label] = "verify temporary rule cleanup"
+        try:
+            response = origin.cli(f"rules add {kind} {subject} {key} local")
+        except (Failure, OSError, serial.SerialException):
+            response = ""
+        match = RULE.fullmatch(response)
+        rule_id = match[1] if match else read_pinned_repeater(
+            origin, config, report,
+            lambda node: find_unacknowledged_rule(node, kind, key, rev, expected_subject=subject))
+        if not rule_id:
+            report["cleanup"].pop(label)
+            raise Failure(f"{origin.name} did not create the temporary {subject} {kind}.")
+        rules.append((label, rule_id))
+        report["temporary_rules"][label] = rule_id
+
+    def refused(next_counter, mode, approved):
+        before = json.loads(read("stats-packets"))["recv"]
+        pilot_before = stats(origin)
+        send(next_counter)
+        wait_until(lambda: json.loads(read("stats-packets"))["recv"] > before,
+                   f"{origin.name} to receive the {mode} candidate frame")
+        if approved and mode == "protected":
+            wait_until(lambda: pairs(read("pilot probation")).get("observed") == str(next_counter),
+                       "an authenticated probation observation")
+        else:
+            time.sleep(2)
+        pilot_after = stats(origin)
+        probation = pairs(read("pilot probation"))
+        if (pilot_before["queued"] != pilot_after["queued"] or pilot_before["last"] != pilot_after["last"]
+                or pilot_after["session"] != "1"):
+            raise Failure(f"{origin.name} unexpectedly forwarded the {mode} candidate or lost the trusted peer.")
+        report["samples"].append({"type": "replacement credential refused", "mode": mode,
+                                  "approved": approved, "probation": probation})
+        return int(probation["remaining-seconds"])
+
+    try:
+        if trust("client", prior_key).get("trust") != "denied":
+            add("deny", "client", prior_key)
+        if trust("client", prior_key).get("trust") != "denied":
+            raise Failure("The replaced credential did not read back as denied.")
+        if trust("repeater", peer.key).get("trust") == "unknown":
+            add("allow", "repeater", peer.key)
+        change_mode("protected")
+        if refused(counter + 1, "protected", False) != -1:
+            raise Failure("An unapproved author created a probation record.")
+        change_mode("locked")
+        if refused(counter + 2, "locked", False) != -1:
+            raise Failure("Locked mode created a probation record for an unlisted author.")
+        change_mode("protected")
+        if read("pilot probation on") != "OK":
+            raise Failure("The local probation approval was rejected.")
+        seconds = refused(counter + 3, "protected", True)
+        if not 259190 <= seconds <= 259200:
+            raise Failure("The first authenticated observation did not start the 72-hour window at zero allowance.")
+        report["probation_started_utc"] = datetime.now(timezone.utc).isoformat()
+        time.sleep(65)
+        uptime = int(json.loads(read("stats-core"))["uptime_secs"])
+        origin.usb.write(b"reboot\r")
+        origin.usb.flush()
+        origin.usb.close()
+        time.sleep(2)
+        restarted, _ = repeater_state_after_reboot(origin, config, uptime)
+        after = trust("client", admin.key)
+        if after.get("trust") != "unknown" or after.get("probation-hours") != "72":
+            raise Failure("The restarted repeater did not retain the fresh probation entry.")
+        report["samples"].append({"type": "first probation observation survived reboot",
+                                  "uptime_before_s": uptime, "uptime_after_s": restarted,
+                                  "post_reboot_probation_hours": 72})
+    finally:
+        if pairs(read("rules subnet mode")) != starting:
+            read(f'rules mode {starting["local"]}')
+        if pairs(read("rules subnet mode")) == starting:
+            report["cleanup"][f"{origin.name} C7 mode"] = "restored"
+        for label, rule_id in reversed(rules):
+            read(f"rules delete {rule_id}")
+            if read(f"rules show {rule_id}") == "Err - no active rule":
+                report["cleanup"][label] = "restored"
+        if any(value != "restored" for label, value in report["cleanup"].items() if " C7 " in label):
+            raise Failure("C7 could not confirm temporary policy cleanup.")
+
+
+def check_pilot_probation_window(origin, admin, hour, config, report):
+    def read(command):
+        return read_pinned_repeater(origin, config, report, lambda node: node.cli(command))
+
+    candidate = pairs(read(f"rules device client {admin.key}"))
+    probation = pairs(read("pilot probation"))
+    remaining = int(probation.get("remaining-seconds", -1))
+    expected_remaining = (72 - hour) * 3600
+    report["pilot_probation_window"] = {"hour": hour, "remaining_seconds": remaining}
+    if candidate.get("trust") != "unknown" or remaining < 0:
+        raise Skip(f"C7 hour {hour} requires a stored probation record for an unlisted replacement.")
+    if remaining > expected_remaining:
+        raise Skip(f"C7 hour {hour} is {remaining - expected_remaining} seconds away on the repeater clock.")
+    if remaining < max(0, expected_remaining - 300):
+        raise Skip(f"C7 hour {hour} is outside its five-minute physical checkpoint window.")
+    return remaining
+
+
+def sample_pilot_probation(origin, target, admin, hour, config, report, counter, send, wait_until, stats):
+    def read(command):
+        return read_pinned_repeater(origin, config, report, lambda node: node.cli(command))
+
+    remaining = check_pilot_probation_window(origin, admin, hour, config, report)
+    starting = pairs(read("rules subnet mode"))
+    label = f"{origin.name} C7 checkpoint mode"
+    report["cleanup"][label] = "restore starting mode"
+    try:
+        if read("rules mode protected") != "OK" or pairs(read("rules subnet mode")).get("effective") != "protected":
+            raise Failure(f"{origin.name} did not enter Protected for the C7 checkpoint.")
+        if read("pilot probation on") != "OK":
+            raise Failure(f"{origin.name} refused the local probation approval.")
+        before = stats(origin), stats(target)
+        for index in range(1, 7):
+            send(counter + index)
+            wait_until(lambda: pairs(read("pilot probation")).get("observed") == str(counter + index),
+                       f"authenticated probation sample {index}")
+            if index < 6:
+                time.sleep(6)
+        expected = hour // 12
+        wait_until(lambda: int(stats(target)["handoff"]) >= int(before[1]["handoff"]) + expected,
+                   f"all {expected} permitted checkpoint handoffs to arrive")
+        # The observation of the last authenticated frame proves no further
+        # frames are pending admission. Confirm the final two counters agree.
+        after = stats(origin), stats(target)
+        queued = int(after[0]["queued"]) - int(before[0]["queued"])
+        handoff = int(after[1]["handoff"]) - int(before[1]["handoff"])
+        report["samples"].append({"type": "physical probation checkpoint", "hour": hour,
+                                  "remaining_seconds_before": remaining, "offered": 6,
+                                  "queued": queued, "handoff_received": handoff})
+        if queued != expected or handoff != expected:
+            raise Failure(f"C7 hour {hour} forwarded {handoff} of six candidates; expected {expected}.")
+    finally:
+        read(f'rules mode {starting["local"]}')
+        if pairs(read("rules subnet mode")) != starting:
+            raise Failure("C7 checkpoint could not restore the starting mode.")
+        report["cleanup"][label] = "restored"
 
 
 def check_pilot_peer_revocation(origin, target, report, config, sent, received, send, wait_until, stats,
@@ -2351,6 +2525,10 @@ def main():
                         help="Keep the origin Normal and apply the selected strict mode at the target.")
     parser.add_argument("--pilot-stock-check", action="store_true",
                         help="Measure authorized pilot delivery during bounded stock private text.")
+    parser.add_argument("--pilot-prior-key-config", type=Path,
+                        help="Start physical C7 using the previous bench ADMIN credential from this fixture.")
+    parser.add_argument("--pilot-probation-hour", type=int, choices=(24, 48, 72),
+                        help="Measure the named elapsed checkpoint on the physical probation record.")
     parser.add_argument("--pilot-stock-deny", action="store_true",
                         help="Verify deny precedence for a direct stock client advert and continue pilot delivery.")
     parser.add_argument("--pilot-signed-deny", action="store_true",
@@ -2369,7 +2547,8 @@ def main():
         parser.error("--enrollment-free-contact-slots requires --suite enrollment-policy")
     if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check
             or args.pilot_mixed_mode or args.pilot_stock_check
-            or args.pilot_stock_deny or args.pilot_signed_deny or args.pilot_recipient) and args.suite != "public-pilot":
+            or args.pilot_stock_deny or args.pilot_signed_deny or args.pilot_recipient or args.pilot_prior_key_config
+            or args.pilot_probation_hour) and args.suite != "public-pilot":
         parser.error("Pilot options require --suite public-pilot")
     if args.pilot_mixed_mode and (args.pilot_mode == "normal" or args.pilot_peer_check):
         parser.error("--pilot-mixed-mode requires Protected or Locked and a separate run from peer checks")
@@ -2381,6 +2560,11 @@ def main():
         parser.error("Use a separate run for each client deny case")
     if args.pilot_recipient and (args.pilot_peer_check or args.pilot_mixed_mode or args.pilot_stock_check):
         parser.error("Use a separate run for recipient delivery")
+    if (args.pilot_prior_key_config or args.pilot_probation_hour) and (
+            args.pilot_mode != "normal" or args.pilot_stock_check or args.pilot_peer_check
+            or args.pilot_mixed_mode or args.pilot_stock_deny or args.pilot_signed_deny or args.pilot_recipient
+            or (args.pilot_prior_key_config and args.pilot_probation_hour)):
+        parser.error("Use a separate Normal-start run for probation initialization or each checkpoint")
     if args.check_quiet_config and not args.preflight:
         parser.error("--check-quiet-config requires --preflight")
     if args.baseline and not (args.preflight or args.suite in ("quiet", "quiet-probe")):
@@ -2491,10 +2675,17 @@ def main():
                         raise Skip("The Public pilot requires the isolated private bench.")
                     stage = "RF"
                     report["isolated_rf"] = True
+                    prior_key = None
+                    if args.pilot_prior_key_config:
+                        previous = json.loads(args.pilot_prior_key_config.read_text())
+                        prior_key = previous["roles"]["ADMIN"]["public_key"].lower()
+                        if not KEY.fullmatch(prior_key):
+                            raise Skip("The earlier bench fixture must contain the pinned prior ADMIN key.")
                     run_public_pilot(devices, report, config, reverse=args.pilot_reverse, mode=args.pilot_mode,
                                      peer_check=args.pilot_peer_check, mixed=args.pilot_mixed_mode,
                                      stock_check=args.pilot_stock_check, stock_deny=args.pilot_stock_deny,
-                                     signed_deny=args.pilot_signed_deny, delivery=args.pilot_recipient)
+                                     signed_deny=args.pilot_signed_deny, delivery=args.pilot_recipient,
+                                     prior_key=prior_key, probation_hour=args.pilot_probation_hour)
                     route = " → ".join(report["pilot_route"])
                     if args.pilot_signed_deny:
                         reason = f"The signed handoff was refused after the target committed the author deny on {route}."
@@ -2502,6 +2693,10 @@ def main():
                         reason = f"The stock client deny held and authorized forwarding passed on {route}."
                     elif args.pilot_recipient:
                         reason = f"Confirmed authenticated recipient delivery on {route}."
+                    elif prior_key:
+                        reason = "Physical C7 first observation and reboot passed."
+                    elif args.pilot_probation_hour:
+                        reason = f"Physical C7 hour {args.pilot_probation_hour} forwarding allowance passed."
                     elif args.pilot_stock_check:
                         reason = f"Authenticated forwarding continued during bounded stock traffic on {route}."
                     elif args.pilot_peer_check:
