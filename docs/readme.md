@@ -7,6 +7,7 @@ Start with the project goals and the repeater CLI. Use the Alpha test report to 
 | Document | What it covers |
 | --- | --- |
 | [Project goals](project-goals.md) | Threats, forwarding modes, probation, and the outcomes that guide development. |
+| [Differences from stock MeshCore](meshcore-differences.md) | Inherited SaveMeshcore features, Hardened additions, and changes to on-air and companion messaging. |
 | [Implementation plan](implementation-plan.md) | First Alpha scope, feature progress, outstanding validation, and post-Alpha work. |
 | [Physical LoRa test matrix](physical-test-matrix.md) | Four-device roles, cases C1–C8 and R1–R8, expected outcomes, and evidence requirements. |
 | [Alpha test report](alpha-test-report.md) | Completed and interrupted bench runs, image hashes, host test results, and remaining acceptance cases. |

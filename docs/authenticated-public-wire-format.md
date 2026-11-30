@@ -1,6 +1,6 @@
 # First Alpha authenticated Public wire budget
 
-The checked-out pilot implements this envelope in dedicated `MESHCORE_PUBLIC_PILOT` builds. It wraps the stock group-text body, uses a 16-byte per-run scope, and requires manually bound directed peers. The same body format can carry text from the isolated private bench channel. The scope is separate from routing regions and named subnets. The [enrollment page](authenticated-public-enrollment.md) distinguishes current counter behavior from the proposed durable profile.
+The checked-out pilot implements this envelope in dedicated `MESHCORE_PUBLIC_PILOT` builds. It wraps the stock group-text body, uses a 16-byte per-run scope, and requires manually bound directed peers. The sender uses the configured private bench channel secret and rejects the stock Public key. The `0x11` body marker identifies the profile, and the receiver uses the configured secret to authenticate and decrypt the group body. The scope is separate from routing regions and named subnets. The [enrollment page](authenticated-public-enrollment.md) distinguishes current counter behavior from the proposed durable profile.
 
 ## Frame layout
 
@@ -13,7 +13,7 @@ The pilot uses `PAYLOAD_VER_2`, encoded as `01` in the upper header bits. Pilot 
 | Stage | 1 | `0x01` for client ingress, `0x02` for an authenticated directed handoff. |
 | Author reference | 4 | Selects the same locally enrolled record on every verifier. |
 | Author counter | 4 | Nonzero and little-endian. The pilot uses a volatile monotonic author counter scoped to the run. |
-| Public group body | 3 + 16 per AES block | Existing Public channel hash and channel MAC followed by the ciphertext. Accept at most nine blocks. |
+| Public group body | 3 + 16 per AES block | Pilot profile marker `0x11`, then the stock channel MAC and group ciphertext. Accept at most nine blocks. |
 | Author signature | 64 | Ed25519 over the original message record. Carried unchanged. |
 | Link session reference | 4 | Handoff only. An identifier for the established directed session. |
 | Link sequence | 4 | Handoff only. Nonzero and little-endian. |
@@ -27,7 +27,7 @@ Stock builds allocate 184 payload bytes per packet. Pilot builds allocate 253 by
 
 ## Authentication inputs
 
-All fixed-width integers use little-endian order. The domain labels below are ASCII without a trailing NUL. Specify independent test vectors for each input before implementing the codec. The version-one Public channel MAC remains part of the group body. Individual author authority comes from the Ed25519 proof.
+All fixed-width integers use little-endian order. The domain labels below are ASCII without a trailing NUL. Specify independent test vectors for each input before implementing the codec. The stock-format channel MAC remains part of the group body. Individual author authority comes from the Ed25519 proof.
 
 - **Author signature.** Sign the concatenation of `MH-PUBLIC-ORIGIN-1`, the 16-byte pilot scope, the full 32-byte author key, the full 32-byte designated ingress key, the four on-air author reference bytes, the four on-air author counter bytes, the group body length as a 16-bit integer, and the exact group body. The domain establishes the version, purpose, and Public channel profile. Each verifier resolves the same author and ingress keys through approved local records. The ingress verifies its own key matches the signed identity. Route, stage, and link metadata can change without rewriting this proof.
 - **Directed handoff tag.** Authenticate the concatenation of `MH-PUBLIC-LINK-1`, the pilot scope, the full sender and receiver keys in that order, the protected radio frame length excluding the link tag as a 16-bit integer, and the entire on-air frame through the link sequence field. The HMAC covers the immediate direction, route metadata, author fields, original signature, session reference, and sequence. Verify in constant time and update the replay window only after proof and local policy checks succeed.
