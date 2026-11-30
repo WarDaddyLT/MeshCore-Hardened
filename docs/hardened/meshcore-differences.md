@@ -4,7 +4,7 @@ MeshCore Hardened starts with the [pinned SaveMeshcore snapshot](source-baseline
 
 ## Stock MeshCore foundation
 
-Standard MeshCore supplies LoRa routing and repeaters, device keys and signed adverts, contact import, direct messages, group channels, routing regions, and repeater management. The regular Hardened repeater targets keep those version-one packet formats and existing app workflows for ordinary Normal-mode traffic. The [stock packet reference](packet_format.md), [payload reference](payloads.md), and [CLI reference](cli_commands.md) describe that foundation.
+Standard MeshCore supplies LoRa routing and repeaters, device keys and signed adverts, contact import, direct messages, group channels, routing regions, and repeater management. The regular Hardened repeater targets keep those version-one packet formats and existing app workflows for ordinary Normal-mode traffic. The [stock packet reference](../packet_format.md), [payload reference](../payloads.md), and [CLI reference](../cli_commands.md) describe that foundation.
 
 ## Inherited from SaveMeshcore
 

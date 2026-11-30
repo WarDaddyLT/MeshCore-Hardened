@@ -1,6 +1,6 @@
 # MeshCore KISS Modem Protocol
 
-The separate `kiss_modem` firmware exposes raw LoRa frames using standard KISS framing. MeshCore-specific radio configuration, cryptography, and telemetry use SetHardware (`0x06`). Install a board’s modem target for this interface. The [Hardened repeater CLI](hardened-repeater-cli.md) is a separate interface.
+The separate `kiss_modem` firmware exposes raw LoRa frames using standard KISS framing. MeshCore-specific radio configuration, cryptography, and telemetry use SetHardware (`0x06`). Install a board’s modem target for this interface. The [Hardened repeater CLI](hardened/hardened-repeater-cli.md) is a separate interface.
 
 ## Serial Configuration
 

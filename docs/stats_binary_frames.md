@@ -1,6 +1,6 @@
 # Stats Binary Frame Structures
 
-These are stock companion response frames for USB or BLE clients. The repeater CLI uses separate text or JSON commands. Use [Hardened diagnostics](hardened-repeater-cli.md#receive-work-and-diagnostics) for forwarding decisions. All multi-byte integers use little-endian byte order.
+These are stock companion response frames for USB or BLE clients. The repeater CLI uses separate text or JSON commands. Use [Hardened diagnostics](hardened/hardened-repeater-cli.md#receive-work-and-diagnostics) for forwarding decisions. All multi-byte integers use little-endian byte order.
 
 ## Command Codes
 

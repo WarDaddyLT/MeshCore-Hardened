@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-These general MeshCore answers apply to the inherited networking model. For Hardened-specific configuration and interoperability, see [Hardened repeater CLI](hardened-repeater-cli.md), [enforced settings](repeater_filter_cli.md), and the [Alpha test report](alpha-test-report.md).
+These general MeshCore answers apply to the inherited networking model. For Hardened-specific configuration and interoperability, see [Hardened repeater CLI](hardened/hardened-repeater-cli.md), [enforced settings](hardened/repeater_filter_cli.md), and the [Alpha test report](hardened/alpha-test-report.md).
 
 - [Frequently Asked Questions](#frequently-asked-questions)
 - [1. Introduction](#1-introduction)
@@ -251,7 +251,7 @@ Repeater or room server can be administered with one of the options below:
 You can get the latitude and longitude from Google Maps by right-clicking the location you are at on the map.
 
 ### 3.3. Q: What is the password to administer a repeater or a room server?
-**A:** Fresh Hardened repeaters have no default admin password. Approve an administrator key over USB, or set an enrollment password locally and use stock login while the repeater is in Normal with enrollment open. See [administrator enrollment](hardened-repeater-cli.md#administrator-enrollment). Standalone upstream room server defaults are separate from Hardened repeater management.
+**A:** Fresh Hardened repeaters have no default admin password. Approve an administrator key over USB, or set an enrollment password locally and use stock login while the repeater is in Normal with enrollment open. See [administrator enrollment](hardened/hardened-repeater-cli.md#administrator-enrollment). Standalone upstream room server defaults are separate from Hardened repeater management.
 
 
 ### 3.4. Q: What is the password to join a room server?

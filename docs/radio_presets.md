@@ -1,6 +1,6 @@
 # Radio Presets
 
-The upstream MeshCore app can supply suggested radio presets through its configuration API. Presets are app data. Hardened forwarding uses the parameters that are configured on each radio. The [Alpha test report](alpha-test-report.md) records the settings used for physical evidence.
+The upstream MeshCore app can supply suggested radio presets through its configuration API. Presets are app data. Hardened forwarding uses the parameters that are configured on each radio. The [Alpha test report](hardened/alpha-test-report.md) records the settings used for physical evidence.
 
 The presets can be fetched from [https://api.meshcore.nz/api/v1/config](https://api.meshcore.nz/api/v1/config)
 

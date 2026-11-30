@@ -1,6 +1,6 @@
 # Number Allocations
 
-This page records the allocation table imported with the [source baseline](source-baseline.md). It applies to the 16-bit application type inside a stock group datagram. The [authenticated Public pilot](authenticated-public-wire-format.md) uses group text and adds no group datagram allocation.
+This page records the allocation table imported with the [source baseline](hardened/source-baseline.md). It applies to the 16-bit application type inside a stock group datagram. The [authenticated Public pilot](hardened/authenticated-public-wire-format.md) uses group text and adds no group datagram allocation.
 
 ## Group Data Types
 

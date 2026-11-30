@@ -23,14 +23,14 @@ clock
 rules status
 ```
 
-Use `time <current-epoch-seconds>` to set an unsynchronized clock. The firmware refuses to move a running clock backwards. Use `advert.zerohop` for one local signed discovery advert when you are ready to announce the repeater. `set repeat off` pauses ordinary forwarding when you need to stop it. [Stock CLI reference](cli_commands.md)
+Use `time <current-epoch-seconds>` to set an unsynchronized clock. The firmware refuses to move a running clock backwards. Use `advert.zerohop` for one local signed discovery advert when you are ready to announce the repeater. `set repeat off` pauses ordinary forwarding when you need to stop it. [Stock CLI reference](../cli_commands.md)
 
 ## Set up Bluetooth and USB companions
 
 1. Select the **Bluetooth companion** target to pair a radio over BLE, or the **USB companion** target for a host with a MeshCore-compatible wired client. Flash the target matching the exact board. A standalone room server and a repeater use their own firmware targets. [Firmware catalog](firmware-catalog.md)
 2. Connect to the companion with its app or wired client. Set the same frequency, bandwidth, spreading factor, and coding rate as the repeater. Synchronize the companion clock. Set the path hash width used by the network where the app exposes that setting.
 3. Import contacts from signed adverts or stock contact cards. To add the repeater locally, receive its `advert.zerohop` and confirm the imported full public key against `get public.key` on its USB console. Use the same contact discovery workflow for a client that needs direct messaging.
-4. For a private group channel, create it on one companion and import its channel QR code or enter the same name and secret on the other companion. Start with both repeaters in **Normal**. Send a short message from one companion and check it on the other. Compare repeater counters or route evidence if you need to prove forwarding. Nearby companions can hear one another directly. [Contact and channel formats](qr_codes.md) · [Companion protocol](companion_protocol.md)
+4. For a private group channel, create it on one companion and import its channel QR code or enter the same name and secret on the other companion. Start with both repeaters in **Normal**. Send a short message from one companion and check it on the other. Compare repeater counters or route evidence if you need to prove forwarding. Nearby companions can hear one another directly. [Contact and channel formats](../qr_codes.md) · [Companion protocol](../companion_protocol.md)
 
 A stock client uses its existing key and ordinary MeshCore messages. Admin access, a local forwarding allow, and a private channel key are separate settings.
 
@@ -151,7 +151,7 @@ Review the restored rules before resuming. Use `rules recover empty` only if you
 
 ## Set up a standalone room or inspect the experimental admin room
 
-For an ordinary room, choose the **room server** target for the exact board. Configure its radio, name, and guest password over USB. Send a local advert, import the room on the companion, and log in with the configured guest password. [Baseline room CLI](cli_commands.md)
+For an ordinary room, choose the **room server** target for the exact board. Configure its radio, name, and guest password over USB. Send a local advert, import the room on the companion, and log in with the configured guest password. [Baseline room CLI](../cli_commands.md)
 
 ```text
 set name Example Room

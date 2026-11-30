@@ -3,7 +3,7 @@
 - **Last Updated**: 2026-03-08
 - **Protocol Version**: Companion Firmware v1.12.0+
 
-This is the baseline companion application protocol. The checked-out companion firmware also supports separate USB targets. Dedicated pilot builds add bench-only commands for signed sends, recipient setup and observation, and a one-reply admin status capture. See [pilot enrollment](authenticated-public-enrollment.md). Ordinary Hardened repeater administration still uses the stock transport and its [local authorization rules](hardened-repeater-cli.md#administrator-enrollment).
+This is the baseline companion application protocol. The checked-out companion firmware also supports separate USB targets. Dedicated pilot builds add bench-only commands for signed sends, recipient setup and observation, and a one-reply admin status capture. See [pilot enrollment](hardened/authenticated-public-enrollment.md). Ordinary Hardened repeater administration still uses the stock transport and its [local authorization rules](hardened/hardened-repeater-cli.md#administrator-enrollment).
 
 This document provides a comprehensive guide for communicating with MeshCore devices over Bluetooth Low Energy (BLE).
 

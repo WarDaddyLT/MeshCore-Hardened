@@ -1,12 +1,12 @@
 # MeshCore Hardened
 
-![MeshCore Hardened project vision showing selective forwarding, private administration, and trusted repeaters.](docs/_assets/MeshCore%20Hardened%20Network%20Infographic.png)
+![MeshCore Hardened project vision showing selective forwarding, private administration, and trusted repeaters.](docs/hardened/_assets/MeshCore%20Hardened%20Network%20Infographic.png)
 
 *Project vision. First Alpha uses local policy and the authorized repeater CLI. The illustrated admin room is experimental and read-only, and policy sync is post-Alpha.*
 
 **Keep legitimate messages moving through the repeaters you manage.** MeshCore Hardened adds practical controls for spam, floods, and misconfigured devices on LoRa meshes. Operators can filter traffic, restrict verified clients and peers, and check what a repeater actually forwarded or dropped. Stock MeshCore companions and apps continue to use ordinary messaging in **Normal** mode.
 
-[Firmware catalog](docs/firmware-catalog.md) · [Get started](#get-started) · [Operator guide](docs/operator-guide.md) · [Features and commands](#features-and-commands) · [Common incidents](#respond-to-common-incidents) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
+[Firmware catalog](docs/hardened/firmware-catalog.md) · [Get started](#get-started) · [Operator guide](docs/hardened/operator-guide.md) · [Features and commands](#features-and-commands) · [Common incidents](#respond-to-common-incidents) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
 
 ## What you get
 
@@ -16,19 +16,19 @@
 | **SaveMeshcore** | Persistent filters for already-forwarded 1-byte floods, data and custom payloads, and stock Public group traffic. Repeater safety limits cover path hash width, multi-ACKs, loop detection, and advert intervals. |
 | **Hardened** | Client and repeater allow and deny rules, Normal/Protected/Locked modes, probation and temporary enrollment freezes, packet and airtime limits, verified neighbour notices, administrator controls, and policy recovery. |
 
-The [feature and protocol inventory](docs/meshcore-differences.md) lists additions and behavior changes relative to stock MeshCore. The [operator guide](docs/operator-guide.md) covers how to configure, verify, and undo each feature, including optional and post-Alpha features.
+The [feature and protocol inventory](docs/hardened/meshcore-differences.md) lists additions and behavior changes relative to stock MeshCore. The [operator guide](docs/hardened/operator-guide.md) covers how to configure, verify, and undo each feature, including optional and post-Alpha features.
 
 ## Firmware downloads
 
-**The full release suite covers 430 configured targets** across repeater, Bluetooth companion, USB companion, and room-server firmware. Pick the exact board and role from the [firmware catalog](docs/firmware-catalog.md). All configured release roles are available for on-demand builds.
+**The full release suite covers 430 configured targets** across repeater, Bluetooth companion, USB companion, and room-server firmware. Pick the exact board and role from the [firmware catalog](docs/hardened/firmware-catalog.md). All configured release roles are available for on-demand builds.
 
 [Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) · [On-demand and nightly builds](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) · [Image formats and release guide](RELEASE.md)
 
 ## Get started
 
-1. **Download firmware** for your board and role from the [full catalog](docs/firmware-catalog.md). Verify its SHA-256 against `SHA256SUMS.txt`.
+1. **Download firmware** for your board and role from the [full catalog](docs/hardened/firmware-catalog.md). Verify its SHA-256 against `SHA256SUMS.txt`.
 2. **Back up and flash.** Use the board’s application update procedure to preserve identity and settings. Supported nRF52 bootloaders use UF2 or a serial DFU ZIP. ESP32 targets typically offer an application BIN for an existing compatible layout and a merged BIN for initial installation. [Firmware formats, local builds, and release guide](RELEASE.md)
-3. **Configure your role.** Follow the setup for a [repeater](docs/operator-guide.md#set-up-a-repeater), [Bluetooth or USB companion](docs/operator-guide.md#set-up-bluetooth-and-usb-companions), or [room server](docs/operator-guide.md#set-up-a-standalone-room-or-inspect-the-experimental-admin-room).
+3. **Configure your role.** Follow the setup for a [repeater](docs/hardened/operator-guide.md#set-up-a-repeater), [Bluetooth or USB companion](docs/hardened/operator-guide.md#set-up-bluetooth-and-usb-companions), or [room server](docs/hardened/operator-guide.md#set-up-a-standalone-room-or-inspect-the-experimental-admin-room).
 
 For a repeater quick check, open USB serial at **115200 baud** with a carriage return line ending. Run these read-only commands, match the network’s radio settings, and use Normal for initial checkout.
 
@@ -39,7 +39,7 @@ filter
 rules status
 ```
 
-For a companion, pair the Bluetooth or USB image with the appropriate app or host, match the repeater’s radio settings, and import contacts or channels. For example, use `advert.zerohop` on the repeater to introduce it to a nearby companion, then check the imported key against `get public.key`. The [operator guide](docs/operator-guide.md) walks through repeater, client, and room setup and gives a working example for each feature.
+For a companion, pair the Bluetooth or USB image with the appropriate app or host, match the repeater’s radio settings, and import contacts or channels. For example, use `advert.zerohop` on the repeater to introduce it to a nearby companion, then check the imported key against `get public.key`. The [operator guide](docs/hardened/operator-guide.md) walks through repeater, client, and room setup and gives a working example for each feature.
 
 ## Features and commands
 
@@ -51,9 +51,9 @@ For a companion, pair the Bluetooth or USB image with the appropriate app or hos
 | **Data and custom packets** | On | `filter data on` blocks group data, reserved unsigned types, and raw custom payloads during forwarding. |
 | **Stock Public channel** | Off | `filter public on` blocks group text and data that match the default Public channel. |
 
-Run `filter` to view all three settings. Use `off` to disable a filter. Hardened also enforces the inherited settings for 2- or 3-byte advert paths, one extra multi-ACK, loop detection, disabled periodic zero-hop adverts, and flood advert intervals of `0` or `47`–`168` hours. [SaveMeshcore filters and limits](docs/repeater_filter_cli.md)
+Run `filter` to view all three settings. Use `off` to disable a filter. Hardened also enforces the inherited settings for 2- or 3-byte advert paths, one extra multi-ACK, loop detection, disabled periodic zero-hop adverts, and flood advert intervals of `0` or `47`–`168` hours. [SaveMeshcore filters and limits](docs/hardened/repeater_filter_cli.md)
 
-Hardened adds more selective controls. Review the current policy with `rules traffic`. For example, cap group text at 30 forwarding candidates per minute with `rules traffic category group-text limit 30`. Use `rules drops group-text` to see category drops and `rules airtime` to inspect its configured airtime share. [Packet and airtime controls](docs/hardened-repeater-cli.md#forwarding-controls-by-packet-type-and-category)
+Hardened adds more selective controls. Review the current policy with `rules traffic`. For example, cap group text at 30 forwarding candidates per minute with `rules traffic category group-text limit 30`. Use `rules drops group-text` to see category drops and `rules airtime` to inspect its configured airtime share. [Packet and airtime controls](docs/hardened/hardened-repeater-cli.md#forwarding-controls-by-packet-type-and-category)
 
 ### Control participation by key and mode
 
@@ -63,7 +63,7 @@ Hardened adds more selective controls. Review the current policy with `rules tra
 | **Protected** | Drop unattributable transit. Eligible new keys start at zero forwarding allowance after a fresh signed advert. The allowance grows over 72 hours of powered-on time. | `rules mode protected` |
 | **Locked** | During an incident, limit eligible verified transit to explicitly approved keys. | `rules mode locked` |
 
-Use `rules add deny client <full-public-key> local` to deny a verified client. Use `rules add allow repeater <full-public-key> local` to approve a verified repeater. Both rule types support either role. Check `rules list`, save the returned rule ID, and use `rules delete <rule-id>` to remove it. A deny takes precedence over an allow. `rules freeze start 60` temporarily blocks new automatic enrollment for 60 minutes while approved administrators retain access. [Trust, probation, and enrollment freeze](docs/hardened-repeater-cli.md#persistent-rules)
+Use `rules add deny client <full-public-key> local` to deny a verified client. Use `rules add allow repeater <full-public-key> local` to approve a verified repeater. Both rule types support either role. Check `rules list`, save the returned rule ID, and use `rules delete <rule-id>` to remove it. A deny takes precedence over an allow. `rules freeze start 60` temporarily blocks new automatic enrollment for 60 minutes while approved administrators retain access. [Trust, probation, and enrollment freeze](docs/hardened/hardened-repeater-cli.md#persistent-rules)
 
 ### Manage and observe your repeaters
 
@@ -73,7 +73,7 @@ Use `rules add deny client <full-public-key> local` to deny a verified client. U
 | **Private neighbour notices** | Provision a private notification channel over USB and use `neighbours status` to check it. Notices are limited to qualifying signed adverts received directly. |
 | **Diagnostics and recovery** | Use `rules status`, `rules drops`, and `rules work` for policy and forwarding diagnostics. Use `rules recovery` over USB if stored policy cannot be verified. |
 
-For First Alpha, apply and verify local rules on each repeater that should enforce them. The optional read-only admin room and post-Alpha shared-policy features are described in the [Hardened CLI guide](docs/hardened-repeater-cli.md).
+For First Alpha, apply and verify local rules on each repeater that should enforce them. The optional read-only admin room and post-Alpha shared-policy features are described in the [Hardened CLI guide](docs/hardened/hardened-repeater-cli.md).
 
 ## Respond to common incidents
 
@@ -88,13 +88,13 @@ For First Alpha, apply and verify local rules on each repeater that should enfor
 | An administrator loses a radio or knows an old enrollment password. | Over USB, run `setperm <key> 0` and confirm with `get acl`. Rotate the enrollment password with `password <new-password>` or clear it with `password`. | The old key loses administrator authority. The old password can no longer enroll it again in Normal. |
 | The repeater holds forwarding after a storage problem. | Over USB, run `rules recovery`. If a verified revision is available, run `rules recover <revision>`, review `rules list` and `rules status`, then run `rules resume`. | Forwarding resumes with the reviewed rules once recovery is complete. |
 
-Hardened enforces these decisions on repeaters you manage. Direct RF reception and unmanaged repeaters can still carry traffic outside that policy. See the [operator guide](docs/operator-guide.md) for setup, verification, and rollback examples.
+Hardened enforces these decisions on repeaters you manage. Direct RF reception and unmanaged repeaters can still carry traffic outside that policy. See the [operator guide](docs/hardened/operator-guide.md) for setup, verification, and rollback examples.
 
 ## Messaging compatibility
 
 **Ordinary traffic keeps the stock MeshCore wire format.** A repeater can tie a signed advert to a public key, but ordinary stock group text and data carry no verifiable individual sender key. Use channel, type, or category controls for that traffic. Protected and Locked drop unattributable transit, including ordinary group text on private channels.
 
-**Authenticated group text is a separate pilot profile.** Dedicated repeater and companion builds sign the original group-text body and authenticate each directed handoff. The receiving pilot companion verifies the author and the final repeater link before delivery. The pilot uses version-two frames, fresh per-run scope, and temporary key bindings. See the [messaging changes](docs/meshcore-differences.md#messaging-and-protocol-changes) and [wire format](docs/authenticated-public-wire-format.md).
+**Authenticated group text is a separate pilot profile.** Dedicated repeater and companion builds sign the original group-text body and authenticate each directed handoff. The receiving pilot companion verifies the author and the final repeater link before delivery. The pilot uses version-two frames, fresh per-run scope, and temporary key bindings. See the [messaging changes](docs/hardened/meshcore-differences.md#messaging-and-protocol-changes) and [wire format](docs/hardened/authenticated-public-wire-format.md).
 
 ## Bench results
 
@@ -108,6 +108,6 @@ The isolated LoRa bench uses a RAK 1W and ThinkNode M5 as repeaters, plus two co
 | **Authenticated delivery and revocation** | Earlier task builds verified both repeater handoffs, one authenticated message at the receiving companion, and client and peer revocation. |
 | **Integrated candidate** | Signed ingress and both repeater directions passed in all three modes. The mixed-mode run was interrupted. Remaining exact-image checks still gate the Alpha release. |
 
-[Full results and firmware hashes](docs/alpha-test-report.md) · [Physical test matrix](docs/physical-test-matrix.md) · [Release readiness](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29)
+[Full results and firmware hashes](docs/hardened/alpha-test-report.md) · [Physical test matrix](docs/hardened/physical-test-matrix.md) · [Release readiness](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29)
 
-Based on a [pinned SaveMeshcore snapshot](docs/source-baseline.md). [MIT license](license.txt). Developed with AI assistance under author supervision.
+Based on a [pinned SaveMeshcore snapshot](docs/hardened/source-baseline.md). [MIT license](license.txt). Developed with AI assistance under author supervision.

@@ -1,6 +1,6 @@
 # Packet Format
 
-This reference describes the standard MeshCore radio envelope and version-one packet format used by the checked-out firmware. Dedicated builds also recognize the [authenticated Public pilot](authenticated-public-wire-format.md) headers.
+This reference describes the standard MeshCore radio envelope and version-one packet format used by the checked-out firmware. Dedicated builds also recognize the [authenticated Public pilot](hardened/authenticated-public-wire-format.md) headers.
 
 - `0xYY` indicates `YY` in hex notation.
 - `0bYY` indicates `YY` in binary notation.

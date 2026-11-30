@@ -25,7 +25,7 @@ The project **starts from a source snapshot/check-out of `https://github.com/aig
 
 Bootstrap procedure when the new repository has not already been initialized:
 
-1. Obtain the source tree at a pinned commit or release; record its content hash and source version in an **internal development note** (e.g. `docs/source-baseline.md`) so changes are reproducible. Do not present a modified snapshot as independently authored from scratch.
+1. Obtain the source tree at a pinned commit or release; record its content hash and source version in an **internal development note** (e.g. `docs/hardened/source-baseline.md`) so changes are reproducible. Do not present a modified snapshot as independently authored from scratch.
 2. Copy the source tree **without `.git/`**, and initialize a new `git init` repository. Use a new initial commit authored in the new project. Create a new public GitHub repository normally, not via GitHub's Fork action.
 3. Remove or replace inherited **project branding**, original repository badges, original repository-specific auto-merge jobs, remote URLs, CI publish destinations and release pipelines. Ensure all new branch protection, release and publishing paths belong to this repository.
 4. **Preserve all legally required copyright notices, license texts and third-party attribution.** MeshCore upstream is MIT-licensed; inspect the actual SaveMeshcore snapshot and every bundled dependency for any additional obligations before publishing. Independence of Git history is **not** absence of software provenance and cannot justify stripping required notices.
@@ -232,7 +232,7 @@ Two managed repeaters can synchronize **active rules, deletion markers and monot
 
 ## 11. Four-device USB/RF test bench for release validation
 
-Use [the physical LoRa test matrix](docs/physical-test-matrix.md) for the First Alpha physical link and operating-mode matrix. Keep recorded observations and expected outcomes distinct.
+Use [the physical LoRa test matrix](docs/hardened/physical-test-matrix.md) for the First Alpha physical link and operating-mode matrix. Keep recorded observations and expected outcomes distinct.
 
 Provide **automated hardware-in-loop (HIL) testing using exactly four real MeshCore devices**, each separately connected to a **USB serial port** on one test computer. USB is for control/logging; **real LoRa radio links** are used for traffic and routing tests. Do not substitute four virtual serial ports or mock packets and report the outcome as hardware validation.
 
@@ -333,7 +333,7 @@ For each case, document the actual steps, input frames or commands, expected out
 
 ## 12. Implementation sequence and stop gates
 
-Implement the firmware features first and produce flashable development builds early. Compile the selected repeater target as features land. Defer writing and running formal tests, including native and four-device HIL suites, to the validation phase. Keep a living task plan in `docs/implementation-plan.md`, marking each item `TODO / IN PROGRESS / VERIFIED / BLOCKED` and linking to available build or validation evidence.
+Implement the firmware features first and produce flashable development builds early. Compile the selected repeater target as features land. Defer writing and running formal tests, including native and four-device HIL suites, to the validation phase. Keep a living task plan in `docs/hardened/implementation-plan.md`, marking each item `TODO / IN PROGRESS / VERIFIED / BLOCKED` and linking to available build or validation evidence.
 
 Track each backlog item in its own GitHub issue. Include the fix plan and acceptance criteria in that same issue. Once GitHub assigns the issue number, prefix the title with `MSHCHRD-<number>` and a space. For example, issue 11 uses `MSHCHRD-11 Reclaim rule capacity without reviving deleted rules`. Use that identifier when linking to the item in repository documentation and cross-references.
 

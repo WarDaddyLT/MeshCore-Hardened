@@ -1,7 +1,7 @@
 # MeshCore Hardened repeater CLI reference
 
 This page documents the commands and limits MeshCore Hardened adds to MeshCore repeater
-firmware. Use the [baseline CLI reference](cli_commands.md) for shared commands and
+firmware. Use the [baseline CLI reference](../cli_commands.md) for shared commands and
 the [Hardened administration guide](hardened-repeater-cli.md) for local rules,
 mode changes, and enrollment. The limits below override baseline settings on Hardened repeaters.
 

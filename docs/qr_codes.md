@@ -1,6 +1,6 @@
 # QR Codes
 
-These are baseline MeshCore mobile-app URI formats for sharing channels and contacts. A channel URI exposes the channel secret to anyone who can scan it. A stock contact import adds contact information. Administrator approval and pilot peer or author enrollment are separate operations. [Hardened administration](hardened-repeater-cli.md#administrator-enrollment)
+These are baseline MeshCore mobile-app URI formats for sharing channels and contacts. A channel URI exposes the channel secret to anyone who can scan it. A stock contact import adds contact information. Administrator approval and pilot peer or author enrollment are separate operations. [Hardened administration](hardened/hardened-repeater-cli.md#administrator-enrollment)
 
 ## Add Channel
 
