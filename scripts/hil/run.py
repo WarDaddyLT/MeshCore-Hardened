@@ -1821,10 +1821,11 @@ STOCK_CONTINUITY_DEADLINE_S = 45
 
 
 def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer_check=None, mixed=False,
-                     stock_check=False, delivery=False):
+                     stock_check=False, stock_deny=False, signed_deny=False, delivery=False):
     report["pilot_mode"] = mode
     report["pilot_peer_check"] = peer_check
     authorize_target = None
+    deny_target = None
 
     def exercise():
         if peer_check == "restart":
@@ -1833,7 +1834,9 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             run_public_pilot_route(devices, report, config, reverse, None)
             report["samples"].append({"type": "fresh authenticated session after both repeaters rebooted"})
             return
-        run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target, stock_check, delivery)
+        run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target,
+                               stock_check=stock_check, stock_deny=stock_deny, deny_target=deny_target,
+                               delivery=delivery)
         if peer_check:
             if peer_check in ("revoke", "reboot"):
                 # Give the configured minute-based rate budgets a full window
@@ -1842,7 +1845,7 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             run_public_pilot_route(devices, report, config, reverse, None)
             report["samples"].append({"type": "trusted handoff after restoring peer policy"})
 
-    if mode == "normal":
+    if mode == "normal" and not (stock_deny or signed_deny):
         exercise()
         return
 
@@ -1858,28 +1861,26 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
     touched = []
     added = []
 
-    def grant(node, subject, key):
+    def grant(node, subject, key, kind="allow"):
         trust = pairs(read(node, f"rules device {subject} {key}")).get("trust")
-        if trust == "allowed":
+        if kind == "allow" and trust == "allowed":
             return
-        if trust != "unknown":
-            raise Skip(f"{node.name} has incompatible {subject} policy for this positive case.")
+        if trust != ("unknown" if kind == "allow" else "allowed"):
+            raise Skip(f"{node.name} has incompatible {subject} policy for a temporary {kind}.")
         revision = int(pairs(read(node, "rules status"))["rev"])
-        label = f"{node.name} pilot {subject} allow"
-        if delivery:
-            label += f" {fingerprint(key)}"
-        report["cleanup"][label] = "inspect rules list for temporary allow"
+        label = f"{node.name} pilot {subject} {kind} {fingerprint(key)}"
+        report["cleanup"][label] = f"inspect rules list for temporary {kind}"
         try:
-            reply = node.cli(f"rules add allow {subject} {key} local")
+            reply = node.cli(f"rules add {kind} {subject} {key} local")
         except (Failure, OSError, serial.SerialException):
             reply = ""
         match = RULE.fullmatch(reply)
         rule_id = match[1] if match else read_pinned_repeater(
             node, config, report,
-            lambda entry: find_unacknowledged_rule(entry, "allow", key, revision, expected_subject=subject))
+            lambda entry: find_unacknowledged_rule(entry, kind, key, revision, expected_subject=subject))
         if not rule_id:
             report["cleanup"].pop(label)
-            raise Failure(f"{node.name} did not create the temporary {subject} allow.")
+            raise Failure(f"{node.name} did not create the temporary {subject} {kind}.")
         added.append((node, rule_id, label))
         report["temporary_rules"][label] = rule_id
 
@@ -1891,6 +1892,12 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
         def authorize_target():
             grant(target, "client", author)
 
+    if signed_deny:
+        def deny_target():
+            grant(target, "client", author, "deny")
+            if pairs(read(target, f"rules device client {author}")).get("trust") != "denied":
+                raise Failure(f"{target.name} did not prioritize the author deny over its allow.")
+
     try:
         if mixed:
             if mode == "locked":
@@ -1900,9 +1907,15 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
                 grant(node, "client", author)
                 if mode == "locked":
                     grant(node, "repeater", peer.key)
+                if stock_deny:
+                    actor = devices["ACTOR"].key
+                    grant(node, "client", actor)
+                    grant(node, "client", actor, "deny")
+                    if pairs(read(node, f"rules device client {actor}")).get("trust") != "denied":
+                        raise Failure(f"{node.name} did not prioritize the actor deny over its allow.")
             if delivery:
                 grant(target, "client", devices["ACTOR"].key)
-        for node in ((target,) if mixed else repeaters):
+        for node in (() if mode == "normal" else (target,) if mixed else repeaters):
             touched.append(node)
             report["cleanup"][f"{node.name} pilot mode"] = "restore original mode"
             if node.cli(f"rules mode {mode}") != "OK" or mode_state(node).get("effective") != mode:
@@ -1929,8 +1942,8 @@ def run_public_pilot(devices, report, config, reverse=False, mode="normal", peer
             raise Failure("Temporary pilot policy cleanup failed. See report cleanup.")
 
 
-def run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target=None, stock_check=False,
-                           delivery=False):
+def run_public_pilot_route(devices, report, config, reverse, peer_check, authorize_target=None,
+                           stock_check=False, stock_deny=False, deny_target=None, delivery=False):
     report["quiet_fixture"] = quiet_fixture(devices, config)
     origin, target = (devices[role] for role in (("R2", "R1") if reverse else REPEATERS))
     admin = devices["ADMIN"]
@@ -2020,8 +2033,11 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
 
         counter = int(time.time())
         ingress_count = 1
+        if stock_deny:
+            check_stock_client_deny(devices["ACTOR"], (origin, target), report, config, wait_until)
         if authorize_target:
-            check_mixed_policy_refusal(origin, target, report, config, counter, send, wait_until, stats)
+            observe_author_refusal(origin, target, report, config, counter, send, wait_until, stats,
+                                   "strict local mode refused an unlisted author")
             authorize_target()
             # Keep the existing session and let the normal forwarding budgets refresh.
             time.sleep(60)
@@ -2060,6 +2076,11 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
                 raise Failure("The receiving companion did not verify and deliver exactly one matching pilot message.")
             report["samples"].append({"type": "authenticated recipient application delivery",
                                       "count": count, "author_counter": last, "text_matches": True})
+        if deny_target:
+            deny_target()
+            time.sleep(60)
+            observe_author_refusal(origin, target, report, config, counter + 1, send, wait_until, stats,
+                                   "local author deny stopped the signed handoff")
         if peer_check in ("revoke", "reboot"):
             restart_commands = (f"pilot scope {active_scope}", f"pilot author {author}",
                                 f"pilot peer {origin.key}") if peer_check == "reboot" else ()
@@ -2091,22 +2112,40 @@ def run_public_pilot_route(devices, report, config, reverse, peer_check, authori
             raise Failure("The pilot cleanup could not be confirmed.")
 
 
-def check_mixed_policy_refusal(origin, target, report, config, counter, send, wait_until, stats):
+def check_stock_client_deny(actor, repeaters, report, config, wait_until):
+    name = actor.request(bytes((APP_START,)) + bytes(7) + b"Hardened HIL", SELF_INFO)
+    if not name.endswith(b"Bench Client B"):
+        raise Skip("Use the anonymous stock companion named Bench Client B for the direct advert.")
+    counters = private_counter_reader(config, report)
+    before = {node.name: counters(node) for node in repeaters}
+    actor.request(bytes((SEND_SELF_ADVERT, 0)), 0)
+    wait_until(lambda: all(counters(node)["identity"] > before[node.name]["identity"] for node in repeaters),
+               "both repeaters to drop the denied stock identity", timeout=20)
+    after = {node.name: counters(node) for node in repeaters}
+    if any(after[node.name]["flood_tx"] != before[node.name]["flood_tx"] for node in repeaters):
+        raise Failure("The zero-hop client-deny control observed unrelated flood forwarding.")
+    report["samples"].append({"type": "denied stock client advert was refused while its allow remained",
+                              "counters_before": before, "counters_after": after})
+
+
+def observe_author_refusal(origin, target, report, config, counter, send, wait_until, stats, sample_type):
     def radio(node):
         return read_pinned_repeater(node, config, report, lambda entry: json.loads(entry.cli("stats-packets")))
 
     origin_before, target_before = radio(origin), radio(target)
+    sent_before, received_before = stats(origin), stats(target)
     send(counter)
     wait_until(lambda: radio(origin)["direct_tx"] == origin_before["direct_tx"] + 1,
                f"{origin.name} to transmit the signed handoff")
     wait_until(lambda: radio(target)["direct_rx"] >= target_before["direct_rx"] + 2,
                f"{target.name} to observe the client frame and directed repeater handoff")
     sent, received = stats(origin), stats(target)
-    if (sent["queued"] != "1" or sent["last"] != str(counter)
-            or received["session"] != "1" or received["handoff"] != "0" or received["last"] != "0"):
+    if (int(sent["queued"]) != int(sent_before["queued"]) + 1 or sent["last"] != str(counter)
+            or received["session"] != "1" or received["handoff"] != received_before["handoff"]
+            or received["last"] != received_before["last"]):
         raise Failure("The target did not refuse the directed handoff under its independent local mode.")
-    report["samples"].append({"type": "strict local mode refused an unlisted author",
-                              "mode": report["pilot_mode"], "sender_direct_tx": radio(origin)["direct_tx"] - origin_before["direct_tx"],
+    report["samples"].append({"type": sample_type, "mode": report["pilot_mode"],
+                              "sender_direct_tx": radio(origin)["direct_tx"] - origin_before["direct_tx"],
                               "target_direct_rx": radio(target)["direct_rx"] - target_before["direct_rx"],
                               origin.name: sent, target.name: received})
 
@@ -2312,6 +2351,10 @@ def main():
                         help="Keep the origin Normal and apply the selected strict mode at the target.")
     parser.add_argument("--pilot-stock-check", action="store_true",
                         help="Measure authorized pilot delivery during bounded stock private text.")
+    parser.add_argument("--pilot-stock-deny", action="store_true",
+                        help="Verify deny precedence for a direct stock client advert and continue pilot delivery.")
+    parser.add_argument("--pilot-signed-deny", action="store_true",
+                        help="Verify signed group handoff refusal after a local author deny.")
     parser.add_argument("--enrollment-free-contact-slots", action="store_true",
                         help="Remove only enough unpinned OLED contacts for the isolated enrollment test.")
     parser.add_argument("--baseline", action="store_true",
@@ -2325,12 +2368,17 @@ def main():
     if args.enrollment_free_contact_slots and args.suite != "enrollment-policy":
         parser.error("--enrollment-free-contact-slots requires --suite enrollment-policy")
     if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check
-            or args.pilot_mixed_mode or args.pilot_stock_check or args.pilot_recipient) and args.suite != "public-pilot":
+            or args.pilot_mixed_mode or args.pilot_stock_check
+            or args.pilot_stock_deny or args.pilot_signed_deny or args.pilot_recipient) and args.suite != "public-pilot":
         parser.error("Pilot options require --suite public-pilot")
     if args.pilot_mixed_mode and (args.pilot_mode == "normal" or args.pilot_peer_check):
         parser.error("--pilot-mixed-mode requires Protected or Locked and a separate run from peer checks")
     if args.pilot_stock_check and (args.pilot_peer_check or args.pilot_mixed_mode):
         parser.error("Use a separate run for stock continuity")
+    if (args.pilot_stock_deny or args.pilot_signed_deny) and (
+            args.pilot_mixed_mode or args.pilot_peer_check or args.pilot_stock_check or args.pilot_recipient
+            or (args.pilot_stock_deny and args.pilot_signed_deny)):
+        parser.error("Use a separate run for each client deny case")
     if args.pilot_recipient and (args.pilot_peer_check or args.pilot_mixed_mode or args.pilot_stock_check):
         parser.error("Use a separate run for recipient delivery")
     if args.check_quiet_config and not args.preflight:
@@ -2445,9 +2493,14 @@ def main():
                     report["isolated_rf"] = True
                     run_public_pilot(devices, report, config, reverse=args.pilot_reverse, mode=args.pilot_mode,
                                      peer_check=args.pilot_peer_check, mixed=args.pilot_mixed_mode,
-                                     stock_check=args.pilot_stock_check, delivery=args.pilot_recipient)
+                                     stock_check=args.pilot_stock_check, stock_deny=args.pilot_stock_deny,
+                                     signed_deny=args.pilot_signed_deny, delivery=args.pilot_recipient)
                     route = " → ".join(report["pilot_route"])
-                    if args.pilot_recipient:
+                    if args.pilot_signed_deny:
+                        reason = f"The signed handoff was refused after the target committed the author deny on {route}."
+                    elif args.pilot_stock_deny:
+                        reason = f"The stock client deny held and authorized forwarding passed on {route}."
+                    elif args.pilot_recipient:
                         reason = f"Confirmed authenticated recipient delivery on {route}."
                     elif args.pilot_stock_check:
                         reason = f"Authenticated forwarding continued during bounded stock traffic on {route}."
