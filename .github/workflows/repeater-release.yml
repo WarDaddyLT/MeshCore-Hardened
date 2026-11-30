@@ -91,7 +91,7 @@ jobs:
         run: |
           set -o pipefail
           if [[ -n "$CANDIDATE_VERSION" ]]; then
-            test -s "docs/release-notes/${CANDIDATE_VERSION#v}.md"
+            test -s "docs/hardened/release-notes/${CANDIDATE_VERSION#v}.md"
           fi
           commit=$(git rev-parse HEAD)
           build_date=$(TZ=UTC git show -s --format=%cd --date=iso-strict-local HEAD | cut -c1-10)
@@ -160,7 +160,7 @@ jobs:
           directory="$RUNNER_TEMP/candidate"
           python3 scripts/collect_repeater_release.py --targets "$TARGETS" \
             --artifacts "$RUNNER_TEMP/candidate-batches" --output "$directory"
-          cp "docs/release-notes/${VERSION#v}.md" "$directory/RELEASE-NOTES.md"
+          cp "docs/hardened/release-notes/${VERSION#v}.md" "$directory/RELEASE-NOTES.md"
           cp license.txt "$directory/LICENSE.txt"
           cp lib/ed25519/license.txt "$directory/LICENSE-ed25519.txt"
           printf 'Source commit: %s\nWorkflow run: %s/%s/actions/runs/%s\nTarget count: %s\n' \
