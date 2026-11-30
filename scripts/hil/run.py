@@ -42,13 +42,22 @@ APP_START = 1
 SEND_SELF_ADVERT = 7
 SEND_CONTACT_TEXT = 2
 SEND_CHANNEL_TEXT = 3
+GET_CONTACTS = 4
+REMOVE_CONTACT = 15
+EXPORT_CONTACT = 17
+IMPORT_CONTACT = 18
+SET_OTHER_PARAMS = 38
 NEXT_MESSAGE = 10
+SEND_LOGIN = 26
 GET_CONTACT = 30
 GET_CHANNEL = 31
 SET_SCOPE_OVERRIDE = 54
 SET_PATH_HASH_MODE = 61
 GET_DEFAULT_SCOPE = 64
 CONTACT_INFO = 3
+CONTACTS_BEGIN = 2
+CONTACTS_END = 4
+CONTACT_EXPORTED = 11
 TEXT_SENT = 6
 CONTACT_MESSAGE = 7
 CHANNEL_MESSAGE = 8
@@ -63,6 +72,10 @@ PUBLIC_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
 DEVICE_INFO = 13
 SELF_INFO = 5
 RAW_RX = 0x88
+PILOT_STATUS_CAPTURE = 0xf4
+LOGIN_SUCCESS = 0x85
+LOGIN_FAILURE = 0x86
+CONTACT_NOT_FOUND = bytes((1, 2))
 QUIET_TRIALS = 20
 QUIET_INTERVAL_SECONDS = 60
 
@@ -270,6 +283,45 @@ class Device:
             return reply
         raise Failure(f"{self.name} did not receive a CLI reply from {repeater.name}.")
 
+    def captured_repeater_status(self, repeater):
+        key = bytes.fromhex(repeater.key)
+        self.request(bytes((PILOT_STATUS_CAPTURE,)) + key, 0)
+        try:
+            header = bytes((SEND_CONTACT_TEXT, CLI_COMMAND, 0)) + bytes(4)
+            self.request(header + key[:6] + b"rules status", TEXT_SENT)
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                reply = self.request(bytes((PILOT_STATUS_CAPTURE,)), PILOT_STATUS_CAPTURE)
+                if len(reply) > 1:
+                    return pairs(reply[1:].decode("ascii"))
+                time.sleep(0.5)
+            raise Failure(f"{self.name} did not receive a fresh status from {repeater.name}.")
+        finally:
+            self.request(bytes((PILOT_STATUS_CAPTURE, 0)), 0)
+
+    def acl_permissions(self, key):
+        self.usb.reset_input_buffer()
+        self.usb.write(b"get acl\r")
+        started = False
+        deadline = time.monotonic() + 3
+        idle = None
+        result = 0
+        while time.monotonic() < deadline:
+            line = self.usb.readline().decode("ascii", errors="replace").strip()
+            if line == "ACL:":
+                started = True
+                idle = time.monotonic() + 0.5
+            elif started and line.startswith("ACL recovery"):
+                raise Failure(f"{self.name} ACL needs recovery.")
+            elif started and line:
+                match = re.fullmatch(r"([0-9a-fA-F]{2}) ([0-9a-fA-F]{64})", line)
+                if match and match[2].lower() == key.lower():
+                    result = int(match[1], 16)
+                idle = time.monotonic() + 0.5
+            elif started and time.monotonic() >= idle:
+                return result
+        raise Failure(f"{self.name} did not return an ACL listing.")
+
     def identify(self, baseline=False):
         if self.name in REPEATERS:
             if self.cli("get role").lstrip("> ") != "repeater":
@@ -474,6 +526,278 @@ def test_remote_acl(devices, report):
         report["samples"].append({"type": "stock remote authorization", "repeater": role,
                                   "admin_acknowledged": True, "actor_denied": True,
                                   "revision_before": before["rev"], "revision_after": after["rev"]})
+
+
+def run_admin_return(devices, report, config, check_unauthorized=False, enrollment=False, free_contact_slots=False):
+    report["quiet_fixture"] = quiet_fixture(devices, config)
+    admin = devices["ADMIN"]
+    actor = devices["ACTOR"]
+    if check_unauthorized and not actor.test_only_inbox:
+        raise Skip("The unauthorized-read case requires the stock OLED's reserved test inbox.")
+    repeaters = [devices[role] for role in REPEATERS]
+    missing_contacts = []
+    for repeater in repeaters:
+        key = bytes.fromhex(repeater.key)
+        contact = admin.request(bytes((GET_CONTACT,)) + key, (CONTACT_INFO, 1))
+        if contact == CONTACT_NOT_FOUND:
+            raise Skip(f"Import the pinned {repeater.name} contact on ADMIN.")
+        if contact[0] != CONTACT_INFO or contact[1:33] != key:
+            raise Failure(f"ADMIN returned the wrong contact for {repeater.name}.")
+        if check_unauthorized:
+            known = actor.request(bytes((GET_CONTACT,)) + key, (CONTACT_INFO, 1))
+            if known == CONTACT_NOT_FOUND:
+                if len(contact) != 148 or contact[33] != 2:
+                    raise Failure(f"ADMIN returned an invalid repeater contact for {repeater.name}.")
+                missing_contacts.append((repeater, key))
+            elif known[0] != CONTACT_INFO or known[1:33] != key:
+                raise Failure(f"ACTOR returned the wrong contact for {repeater.name}.")
+    try:
+        admin.request(bytes((PILOT_STATUS_CAPTURE, 0)), 0)
+    except Failure:
+        raise Skip("ADMIN needs the USB pilot status-capture build.") from None
+
+    def read(repeater, command):
+        return read_pinned_repeater(repeater, config, report, lambda entry: entry.cli(command))
+
+    starting = {repeater.name: pairs(read(repeater, "rules subnet mode")) for repeater in repeaters}
+    touched = []
+    acl_changes = []
+    password_changes = []
+    imported_contacts = []
+    advert_policy_changes = []
+    original_contact_setting = None
+    test_password = token_hex(6) if enrollment else None
+
+    def permissions(repeater, key):
+        return read_pinned_repeater(repeater, config, report, lambda entry: entry.acl_permissions(key))
+
+    def set_permission(repeater, key, value, label):
+        previous = permissions(repeater, key)
+        acl_changes.append((repeater, key, previous, label))
+        report["cleanup"][label] = "restore original permission byte"
+        if previous != value and (repeater.cli(f"setperm {key} {value}") != "OK"
+                                  or permissions(repeater, key) != value):
+            raise Failure(f"{repeater.name} did not confirm the temporary permission change.")
+
+    try:
+        if missing_contacts:
+            if free_contact_slots:
+                protected = {bytes.fromhex(device.key) for device in devices.values()}
+                report["actor_contact_slots_freed"] = reserve_stock_contact_slots(actor, len(missing_contacts), protected)
+
+            def contact_setting():
+                frame = actor.request(bytes((APP_START,)) + bytes(7) + b"Hardened HIL", SELF_INFO)
+                if len(frame) < 58 or frame[4:36] != bytes.fromhex(actor.key):
+                    raise Failure("ACTOR did not return its pinned companion settings.")
+                return frame[47]
+
+            flags = contact_setting()
+            if flags & 1:
+                original_contact_setting = flags
+                report["cleanup"]["ACTOR contact-add setting"] = "restore original contact-add flag"
+                actor.request(bytes((SET_OTHER_PARAMS, flags & ~1)), 0)
+                if contact_setting() != flags & ~1:
+                    raise Failure("ACTOR did not enable automatic creation of the pinned contacts.")
+        for repeater, key in missing_contacts:
+            role = repeater.name
+            exported = admin.request(bytes((EXPORT_CONTACT,)) + key, (CONTACT_EXPORTED, 1))
+            if exported[0] != CONTACT_EXPORTED:
+                raise Skip(f"ADMIN has no exportable signed advert for {role}.")
+            label = f"ACTOR {role} contact"
+            imported_contacts.append((key, label))
+            report["cleanup"][label] = "remove temporary bench contact"
+            result = actor.request(bytes((IMPORT_CONTACT,)) + exported[1:], (0, 1))
+            if result[0] != 0:
+                error = result[1] if len(result) > 1 else "unknown"
+                raise Failure(f"ACTOR rejected the signed {role} contact import (code {error}).")
+            if not wait_for_stock_contact(actor, role, key, 5):
+                if read(repeater, "get name").lstrip("> ") != f"Bench {role}":
+                    raise Skip(f"{role} needs its anonymous bench name for the direct contact fallback.")
+                location = read(repeater, "gps advert").lstrip("> ")
+                if location not in ("none", "prefs", "share"):
+                    raise Skip(f"{role} needs a readable advert-location policy for the direct contact fallback.")
+                if location != "none":
+                    advert_label = f"{role} advert location"
+                    advert_policy_changes.append((repeater, location, advert_label))
+                    report["cleanup"][advert_label] = "restore starting advert-location policy"
+                    read(repeater, "gps advert none")
+                    if read(repeater, "gps advert").lstrip("> ") != "none":
+                        raise Failure(f"{role} could not confirm a location-free advert.")
+                response = repeater.cli("advert.zerohop")
+                if not response.startswith("OK"):
+                    raise Failure(f"{role} did not queue the direct contact advert.")
+                if not wait_for_stock_contact(actor, role, key, 15):
+                    raise Failure(f"ACTOR did not store {role} after USB import and one direct advert.")
+                report["samples"].append({"type": "signed bench contact discovered by direct advert", "repeater": role})
+        for repeater in repeaters:
+            previous = permissions(repeater, admin.key)
+            if previous & 3 != 3:
+                set_permission(repeater, admin.key, previous | 3, f"{repeater.name} ADMIN ACL")
+            if enrollment or (check_unauthorized and permissions(repeater, actor.key)):
+                set_permission(repeater, actor.key, 0, f"{repeater.name} ACTOR ACL")
+            if enrollment:
+                label = f"{repeater.name} enrollment password"
+                password_changes.append((repeater, label))
+                report["cleanup"][label] = "disable temporary enrollment password"
+                if repeater.cli(f"password {test_password}") != "OK - password saved":
+                    raise Failure(f"{repeater.name} did not confirm the temporary enrollment password.")
+            touched.append(repeater)
+            report["cleanup"][repeater.name] = "restore original local mode"
+            for mode in ("normal", "protected", "locked"):
+                if (repeater.cli(f"rules mode {mode}") != "OK"
+                        or pairs(read(repeater, "rules subnet mode")).get("effective") != mode):
+                    raise Failure(f"{repeater.name} did not enter {mode}.")
+                expected = pairs(read(repeater, "rules status"))
+                reply = admin.captured_repeater_status(repeater)
+                if reply != expected or pairs(read(repeater, "rules status")) != expected:
+                    raise Failure(f"{repeater.name} returned different policy status over RF and USB.")
+                report["samples"].append({"type": "admin status reply over LoRa", "repeater": repeater.name,
+                                          "mode": mode, "revision": reply["rev"]})
+                if check_unauthorized:
+                    check_unauthorized_status(actor, repeater, mode, report, read, permissions)
+                if enrollment:
+                    check_password_enrollment(actor, repeater, mode, test_password, report, read, permissions)
+    finally:
+        for repeater in touched:
+            try:
+                read(repeater, f'rules mode {starting[repeater.name]["local"]}')
+                if pairs(read(repeater, "rules subnet mode")) == starting[repeater.name]:
+                    report["cleanup"][repeater.name] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        for repeater, key, previous, label in reversed(acl_changes):
+            try:
+                if permissions(repeater, key) != previous:
+                    read(repeater, f"setperm {key} {previous}")
+                if permissions(repeater, key) == previous:
+                    report["cleanup"][label] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        for repeater, label in reversed(password_changes):
+            try:
+                if read(repeater, "password") == "OK - password enrollment disabled":
+                    report["cleanup"][label] = "disabled"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        for repeater, location, label in reversed(advert_policy_changes):
+            try:
+                read(repeater, f"gps advert {location}")
+                if read(repeater, "gps advert").lstrip("> ") == location:
+                    report["cleanup"][label] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        for key, label in reversed(imported_contacts):
+            try:
+                existing = actor.request(bytes((GET_CONTACT,)) + key, (CONTACT_INFO, 1))
+                if existing[0] == CONTACT_INFO:
+                    actor.request(bytes((REMOVE_CONTACT,)) + key, 0)
+                if actor.request(bytes((GET_CONTACT,)) + key, (CONTACT_INFO, 1)) == CONTACT_NOT_FOUND:
+                    report["cleanup"][label] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        if original_contact_setting is not None:
+            try:
+                actor.request(bytes((SET_OTHER_PARAMS, original_contact_setting)), 0)
+                if contact_setting() == original_contact_setting:
+                    report["cleanup"]["ACTOR contact-add setting"] = "restored"
+            except (Failure, OSError, serial.SerialException):
+                pass
+        if any(result not in ("restored", "disabled") for result in report["cleanup"].values()):
+            raise Failure("The admin-return case could not confirm mode restoration.")
+
+
+def reserve_stock_contact_slots(actor, slots, protected):
+    device_info = actor.request(bytes((DEVICE_QUERY, 3)), DEVICE_INFO)
+    if len(device_info) < 4 or not device_info[2]:
+        raise Failure("ACTOR did not report a stock contact capacity.")
+    capacity = 2 * device_info[2]
+    start = actor.request(bytes((GET_CONTACTS,)), CONTACTS_BEGIN)
+    if len(start) != 5:
+        raise Failure("ACTOR did not report a stock contact count.")
+    count = struct.unpack_from("<I", start, 1)[0]
+    if count > capacity:
+        raise Failure("ACTOR contact count exceeds its reported capacity.")
+    needed = max(0, count + slots - capacity)
+    selectable = []
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        reply = actor.frame()
+        if not reply:
+            continue
+        if reply[0] == CONTACTS_END:
+            break
+        if reply[0] == CONTACT_INFO:
+            if len(reply) != 148:
+                raise Failure("ACTOR returned an unsupported stock contact record.")
+            key = reply[1:33]
+            if key not in protected:
+                selectable.append((struct.unpack_from("<I", reply, 144)[0], key))
+    else:
+        raise Failure("ACTOR did not finish listing its contact records.")
+    if len(selectable) < needed:
+        raise Failure("ACTOR has too few disposable contacts outside the pinned fixture.")
+    for _, key in sorted(selectable)[:needed]:
+        actor.request(bytes((REMOVE_CONTACT,)) + key, 0)
+        if actor.request(bytes((GET_CONTACT,)) + key, (CONTACT_INFO, 1)) != CONTACT_NOT_FOUND:
+            raise Failure("ACTOR did not confirm removal of a disposable contact.")
+    return needed
+
+
+def wait_for_stock_contact(actor, role, key, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        contact = actor.request(bytes((GET_CONTACT,)) + key, (CONTACT_INFO, 1))
+        if contact[0] == CONTACT_INFO and contact[1:33] == key:
+            return True
+        if contact != CONTACT_NOT_FOUND:
+            raise Failure(f"ACTOR returned an invalid readback for temporary {role}.")
+        time.sleep(0.25)
+    return False
+
+
+def check_unauthorized_status(actor, repeater, mode, report, read, permissions):
+    key = bytes.fromhex(repeater.key)
+    before = json.loads(read(repeater, "stats-packets"))["recv"]
+    header = bytes((SEND_CONTACT_TEXT, CLI_COMMAND, 0)) + bytes(4)
+    actor.request(header + key[:6] + b"rules status", TEXT_SENT)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        reply = actor.request(bytes((NEXT_MESSAGE,)),
+                              (NO_MORE_MESSAGES, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, 8, 17))
+        status = decode_cli_reply(reply, key)
+        if status and status.startswith("rev="):
+            raise Failure(f"{repeater.name} returned protected policy status to the unapproved actor.")
+        if reply[0] == NO_MORE_MESSAGES:
+            time.sleep(0.5)
+    after = json.loads(read(repeater, "stats-packets"))["recv"]
+    if after <= before or permissions(repeater, actor.key):
+        raise Failure(f"{repeater.name} did not observe the RF probe or changed the actor's permission.")
+    report["samples"].append({"type": "unauthorized policy read refused", "repeater": repeater.name,
+                              "mode": mode, "received_packet_delta": after - before})
+
+
+def check_password_enrollment(actor, repeater, mode, password, report, read, permissions):
+    key = bytes.fromhex(repeater.key)
+    before = json.loads(read(repeater, "stats-packets"))["recv"]
+    actor.request(bytes((SEND_LOGIN,)) + key + password.encode("ascii"), TEXT_SENT)
+    accepted = False
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        frame = actor.frame()
+        if frame and frame[0] in (LOGIN_SUCCESS, LOGIN_FAILURE) and frame[2:8] == key[:6]:
+            accepted = frame[0] == LOGIN_SUCCESS
+            break
+    actual = permissions(repeater, actor.key)
+    after = json.loads(read(repeater, "stats-packets"))["recv"]
+    if mode == "normal":
+        if not accepted or actual & 3 != 3:
+            raise Failure(f"{repeater.name} did not enroll the stock client in Normal with the configured password.")
+        if read(repeater, f"setperm {actor.key} 0") != "OK" or permissions(repeater, actor.key):
+            raise Failure(f"{repeater.name} could not remove its temporary Normal-mode enrollment.")
+    elif accepted or actual or after <= before:
+        raise Failure(f"{repeater.name} admitted the stock client's password enrollment in {mode} or the RF probe was unobserved.")
+    report["samples"].append({"type": "stock password enrollment", "repeater": repeater.name,
+                              "mode": mode, "accepted": accepted, "received_packet_delta": after - before})
 
 
 def test_modes(devices, report):
@@ -1965,7 +2289,8 @@ def main():
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
     actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot",
                                             "private-modes", "private-onboarding", "private-peer-onboarding",
-                                            "storage-usb", "identity", "public-pilot"))
+                                            "storage-usb", "identity", "public-pilot", "admin-return",
+                                            "unauthorized-read", "enrollment-policy"))
     actions.add_argument("--all", action="store_true", help="Run implemented live scenarios and record remaining coverage.")
     parser.add_argument("--check-quiet-config", action="store_true",
                         help="Check the private channel and scope during USB preflight.")
@@ -1983,6 +2308,8 @@ def main():
                         help="Verify deny precedence for a direct stock client advert and continue pilot delivery.")
     parser.add_argument("--pilot-signed-deny", action="store_true",
                         help="Verify signed group handoff refusal after a local author deny.")
+    parser.add_argument("--enrollment-free-contact-slots", action="store_true",
+                        help="Remove only enough unpinned OLED contacts for the isolated enrollment test.")
     parser.add_argument("--baseline", action="store_true",
                         help="Select the SaveMeshcore firmware profile for preflight or quiet measurement.")
     parser.add_argument("--baseline-report", type=Path, help="Use a prior SaveMeshcore quiet JSON report.")
@@ -1991,6 +2318,8 @@ def main():
     parser.add_argument("--isolated-rf", action="store_true",
                         help="Confirm legal settings and RF isolation and authorize temporary local bench settings.")
     args = parser.parse_args()
+    if args.enrollment_free_contact_slots and args.suite != "enrollment-policy":
+        parser.error("--enrollment-free-contact-slots requires --suite enrollment-policy")
     if (args.pilot_reverse or args.pilot_mode != "normal" or args.pilot_peer_check
             or args.pilot_mixed_mode or args.pilot_stock_check
             or args.pilot_stock_deny or args.pilot_signed_deny) and args.suite != "public-pilot":
@@ -2091,6 +2420,22 @@ def main():
                     else:
                         run_private_onboarding(devices, report, config)
                         reason = "R2 held transit across reboot and forwarded after a reviewed commit."
+                    report.update(status="PASS", reason=reason)
+                elif args.suite in ("admin-return", "unauthorized-read", "enrollment-policy"):
+                    if not args.isolated_rf:
+                        raise Skip("Admin-return validation requires the isolated private bench.")
+                    stage = "RF"
+                    report["isolated_rf"] = True
+                    unauthorized = args.suite != "admin-return"
+                    enrollment = args.suite == "enrollment-policy"
+                    run_admin_return(devices, report, config, check_unauthorized=unauthorized, enrollment=enrollment,
+                                     free_contact_slots=args.enrollment_free_contact_slots)
+                    if enrollment:
+                        reason = "Unauthorized reads were refused and stock password enrollment was limited to Normal."
+                    elif unauthorized:
+                        reason = "Both repeaters refused unauthorized reads in all modes. Password enrollment untested."
+                    else:
+                        reason = "Both repeaters returned authorized status in all modes."
                     report.update(status="PASS", reason=reason)
                 elif args.suite == "public-pilot":
                     if not args.isolated_rf:

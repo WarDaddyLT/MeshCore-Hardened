@@ -71,16 +71,18 @@ Use the [bench runner and report guide](scripts/hil/README.md). The existing `pu
 | Case | Evidence status |
 | --- | --- |
 | C1, R1, and R2 in all three modes | **PASS** on repeater firmware `ade0541`. Six runs verified both directions with matching author counters, one handoff at the target, zero direct target admissions, and restored starting policy. |
+| C2 in all three modes | **PASS** on repeaters `cd9c629` with e-ink pilot `09617c0`. Both repeaters returned authorized status over LoRa matching USB in all three modes. The runner cleared its temporary capture and restored both modes and ACL permissions. |
 | C4 in all three modes | **PASS** on repeater firmware `ade0541`. Run `058da1808b7e4b6e97c253269cf43115` verified both repeaters forwarded in Normal, held stock group text in Protected and Locked, and resumed after Normal was restored. |
 | C5 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters heard the two bounded stock messages. The signed pilot controls arrived before, during, and after that traffic within the 45-second deadline. Stock forwarding followed the selected mode. |
 | C6 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters refused the denied stock client's direct advert while the approved pilot client still forwarded. Separately, the target stopped admitting signed group handoffs after committing an author deny that took precedence over the existing allow. Temporary rules and modes were restored. |
+| C8 in all three modes | **PASS** on both repeaters `0879386`, with e-ink pilot `09617c0` and the official stock OLED companion `81dbae5`. Run `1e92acc27b684bddb2f47fd8621b90c1` verified six approved-admin replies, six refused unauthorized reads, and password enrollment in Normal only on both repeaters. Starting modes and ACLs were restored. Both temporary passwords were disabled. |
 | R4 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters retained their identities and saved policy, then completed a fresh authenticated handoff after reboot. |
 | R3 with a Normal origin and Protected or Locked target | **PASS** on repeater firmware `cd9c629`. The target received the first directed frame while the author was unlisted and did not admit it. Adding a local author allow admitted the next independently signed handoff without changing the origin's mode. |
 | R5 in all three modes | **PASS** on repeater firmware `cd9c629`. The RAK refused setup from the ThinkNode without its local pilot peer binding. Each case restored the binding and then verified a trusted handoff. |
 | R6 and R8 in all three modes | **PASS** on repeater firmware `cd9c629`. After the RAK committed the ThinkNode deny, the ThinkNode queued a fresh handoff and the RAK refused it without advancing its accepted counter. After removing the temporary rule, a fresh trusted session and handoff passed. |
 | R7 in all three modes | **PASS** on repeater firmware `cd9c629`. After reboot, the RAK read back the existing ThinkNode deny and refused a fresh directed handoff in each mode. A trusted handoff passed after cleanup. |
 | Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
-| C2, C3, C7, and C8 | **Pending matrix evidence.** C3 additionally requires two pilot-capable companions on the bench. |
+| C3 and C7 | See the corresponding test branches for their latest matrix evidence. |
 | Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
 
 The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.
