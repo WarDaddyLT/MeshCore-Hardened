@@ -29,9 +29,9 @@ First Alpha includes the authenticated Public group-text pilot with dedicated co
 | Peer onboarding | POST-ALPHA | An authenticated peer can supply a signed, scoped snapshot in bounded blocks. Verified staging preserves the forwarding hold. |
 | Verified subnet onboarding activation | POST-ALPHA | Revision-bound review and durable activation of a named subnet. |
 | Optional room identity | VERIFIED (build) | Separate persistent room identity, signed contact export, and a read-only room adapter. It defaults off pending stock Android validation. |
-| Authenticated Public group-text pilot | TODO | Design, build, and validate the single-frame pilot on both managed repeaters and pilot companions. [MSHCHRD-84](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/84) |
+| Authenticated Public group-text pilot | IMPLEMENTED AS A LAB PILOT | Dedicated builds implement signed client ingress, directed repeater handoff, and verified companion delivery. Mixed task builds passed the agreed coverage. Exact-image acceptance and durable author replay recovery remain open. [Protocol and remaining work](authenticated-messaging-plan.md) |
 | RAK3401 development flash | VERIFIED | USB DFU completed. The repeater returned in application mode and responded to `rules status` with revision 0, open mode, and capacity for 24 records. |
-| Formal validation and release | IN PROGRESS | Host tests and initial four-device cases passed. The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) tracks the remaining exact-image RF matrix and stock Android checks. |
+| Formal validation and release | IN PROGRESS | See the [Alpha test report](alpha-test-report.md) for the latest host and physical results. The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) tracks the remaining exact-image RF matrix and stock Android checks. |
 
 Run the host regression suite from the repository root.
 
@@ -39,7 +39,7 @@ Run the host regression suite from the repository root.
 pio test -e native -e native_kiss_modem -e native_savemesh -e native_savemesh_prefs -e native_hardened
 ```
 
-The five native environments passed 83 tests on the alpha development branch. The hardened suite exercises the production rule store, peer session, receive checks, probation ledger, and airtime budgets with real Ed25519 and SHA-256 and a fault-injecting filesystem. Physical LoRa and Android behavior remain separate release checks.
+An earlier development branch passed 83 native tests. The integrated candidate recorded in the [Alpha test report](alpha-test-report.md) passed 88. The hardened suite exercises the production rule store, peer session, receive checks, probation ledger, and airtime budgets with real Ed25519 and SHA-256 and a fault-injecting filesystem. Physical LoRa and Android behavior remain separate release checks.
 
 The firmware CLI and the development limits are documented in the [repeater CLI guide](hardened-repeater-cli.md).
 

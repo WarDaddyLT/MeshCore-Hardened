@@ -1,10 +1,10 @@
 # First Alpha authenticated Public wire budget
 
-This candidate format follows the [pilot trust contract](authenticated-messaging-plan.md). The layout, algorithms, and storage measurements need review before production implementation. The pilot uses current Public group text as its encrypted body, a single locally provisioned 16-byte pilot scope, and manually trusted directed peers. The scope is separate from routing regions and named subnets.
+The checked-out pilot implements this envelope in dedicated `MESHCORE_PUBLIC_PILOT` builds. It wraps the stock group-text body, uses a 16-byte per-run scope, and requires manually bound directed peers. The same body format can carry text from the isolated private bench channel. The scope is separate from routing regions and named subnets. The [enrollment page](authenticated-public-enrollment.md) distinguishes current counter behavior from the proposed durable profile.
 
 ## Frame layout
 
-Use the next payload-version value, currently named `PAYLOAD_VER_2` and encoded as `01` in the upper header bits. Pilot group text uses a direct route without transport codes. Its header is `0x56`. Ordinary version-one packets keep the existing encoding and receive path.
+The pilot uses `PAYLOAD_VER_2`, encoded as `01` in the upper header bits. Pilot group text uses a direct route without transport codes. Its header is `0x56`. Ordinary version-one packets keep the existing encoding and receive path.
 
 | Field in wire order | Size | Notes |
 | --- | ---: | --- |
@@ -12,7 +12,7 @@ Use the next payload-version value, currently named `PAYLOAD_VER_2` and encoded 
 | Path descriptor and path entries | 1 + 2 per entry | Two-byte entries only. Client ingress uses zero entries. Handoffs use at most four entries in this profile. |
 | Stage | 1 | `0x01` for client ingress, `0x02` for an authenticated directed handoff. |
 | Author reference | 4 | Selects the same locally enrolled record on every verifier. |
-| Author counter | 4 | Nonzero and little-endian. Uses the durable author replay policy. |
+| Author counter | 4 | Nonzero and little-endian. The pilot uses a volatile monotonic author counter scoped to the run. |
 | Public group body | 3 + 16 per AES block | Existing Public channel hash and channel MAC followed by the ciphertext. Accept at most nine blocks. |
 | Author signature | 64 | Ed25519 over the original message record. Carried unchanged. |
 | Link session reference | 4 | Handoff only. An identifier for the established directed session. |
@@ -21,9 +21,9 @@ Use the next payload-version value, currently named `PAYLOAD_VER_2` and encoded 
 
 The frame must have the exact lengths implied by the stage, decoded path, and ciphertext block count. The body occupies at most 147 bytes, within the proposed 180-byte application budget. Client ingress is at most 222 radio bytes. The maximum-size handoff is 246 bytes before its path entries and 254 bytes with four entries, within the 255-byte ceiling. The name, separator, and message can use 139 plaintext bytes after the timestamp and subtype.
 
-A two-repeater pilot can use three radio transmissions, including ingress and final delivery, with room for the corresponding two-byte route entries. Reuse the direct path representation and verify actual routing against both repeater TX observations. The byte count alone says nothing about which nodes forwarded a frame.
+The tested route uses three message transmissions after session setup: client ingress, R1 to R2, and R2 to recipient. The codec allows up to four path entries. The current forwarding path emits one two-byte destination entry per directed handoff. Verify both repeater transmissions and the recipient delivery using the [physical test matrix](physical-test-matrix.md).
 
-The 184-byte stock packet payload array cannot hold the largest protected envelope. Keep stock packet storage and forwarding behavior intact. The current repeater and companion pools have 32 and 16 packet slots. Adding 97 bytes to every slot would cost 3,104 and 1,552 bytes respectively before alignment. Measure a bounded pilot allocation against those baselines before choosing the representation. Reject incomplete, oversized, and unsupported version/type/route combinations at dispatch. If the pilot queue fills, preserve space for local management and the stock path.
+Stock builds allocate 184 payload bytes per packet. Pilot builds allocate 253 bytes per packet, an increase of 69 bytes before alignment. The stock-version parser still enforces the 184-byte limit. Pilot dispatch checks the permitted header, path, and frame shape. Whole-build RAM, CPU, and airtime measurements remain part of release validation.
 
 ## Authentication inputs
 
@@ -38,7 +38,7 @@ All fixed-width integers use little-endian order. The domain labels below are AS
 
 The candidate setup uses header `0x6e` for version-two direct control and path descriptor `0x40`. The body contains a one-byte subtype, the ordered 32-byte initiator and responder keys, their two 16-byte freshness tokens, and a 64-byte signature. This frame is 163 radio bytes. Subtypes `0x01`, `0x02`, and `0x03` identify challenge, response, and confirmation. The challenge carries a zero responder token. Each signature covers `MH-PUBLIC-SETUP-1`, the 16-byte pilot scope, and the exact body before the signature. The initiator signs the challenge and confirmation. The responder signs the response.
 
-Check that the local device is the intended endpoint, that the peer is currently permitted, and that each transition matches its outstanding transcript. Bound work and keep at most one pending setup per approved peer. An initial challenge cannot replace a working session. The initiator becomes ready after validating the response and sending confirmation. The responder becomes ready after validating that confirmation. Reject unexpected tokens and invalid counter values without changing the existing session. Generate a 16-byte token from a durably reserved 32-bit boot epoch, a 32-bit per-boot allocation counter, and eight fresh random bytes. Hold setup when durable epoch reservation fails or a counter is exhausted. Discard sessions on reboot or local revocation.
+Check that the local device is the intended endpoint, that the peer is currently permitted, and that each transition matches its outstanding transcript. Bound work and keep at most one pending setup per approved peer. An initial challenge cannot replace a working session. The initiator becomes ready after validating the response and sending confirmation. The responder becomes ready after validating that confirmation. Reject unexpected tokens and invalid counter values without changing the existing session. The repeater generates a 16-byte token from a durably reserved 32-bit boot epoch, a 32-bit per-boot allocation counter, and eight fresh random bytes. It holds setup when reservation fails or a counter is exhausted. The receiving lab companion uses random tokens and a freshly provisioned scope. Discard sessions on reboot or local revocation.
 
 The candidate reuses the existing identity shared-secret primitive and rejects an all-zero result. For HKDF-SHA-256, the input key material is that shared secret. The salt is the SHA-256 digest of `MH-PUBLIC-SETUP-1`, the pilot scope, both ordered endpoint keys, and both nonzero tokens. Expand with `MH-PUBLIC-LINK-KEY-1` plus a direction byte for a 32-byte HMAC key, and `MH-PUBLIC-LINK-REF-1` plus that byte for the four-byte lookup reference. Direction `0x00` is initiator to responder and `0x01` is responder to initiator. Reject ambiguous live references and rekey before sequence reuse. Protocol review must cover shared-secret validation and independent verification of the transcript and derivation. Static identity shared secrets lack forward secrecy, so keep the author signature independently verifiable across the route. [HKDF specification](https://www.rfc-editor.org/rfc/rfc5869)
 

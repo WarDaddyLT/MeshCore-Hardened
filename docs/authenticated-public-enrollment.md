@@ -1,6 +1,16 @@
 # First Alpha Public enrollment and replay
 
-The Public pilot uses manually provisioned keys and local policy on standalone repeaters. The [implementation plan](authenticated-messaging-plan.md) defines the author and directed-handoff proofs. This design gives each receiver an independently durable replay decision and allows bounded flash writes. The record sizes and counter window are implementation targets pending board measurements and protocol review.
+The Public pilot uses manually provisioned keys and local policy on standalone repeaters. The [implementation plan](authenticated-messaging-plan.md) defines the author and directed-handoff proofs.
+
+## What the current pilot implements
+
+- Each repeater holds one temporary author reference, full author key, and ingress key, plus one configured repeater peer. It can also bind a separate receiving companion. The recipient keeps one configured author, ingress, and sending peer. The bench runner provisions these bindings over USB for an isolated run.
+- Repeater and recipient author counters are increasing within the configured run. The sender counter, verifier counter, and current pilot bindings are volatile. `pilot stop`, a fresh scope, and reboot affect the temporary session and counters. Use a fresh pilot scope for each run. A durable peer epoch on the repeater supports directed-session setup and does not persist author replay state.
+- Local rules are separate and persistent. The pilot on `main` requires an explicit local author allow in Protected and Locked and checks denies in every mode. [PR #121](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/121) adds explicitly approved pilot probation and has separate bench evidence.
+
+## Proposed durable profile
+
+The remainder of this page describes design targets. The 32-author roster, durable author counter blocks and replay floors, out-of-order bitmap, and USB replay recovery are not implemented by the current pilot.
 
 ## Credentials and provisioning
 
@@ -51,4 +61,4 @@ Keep link replay state separate from author counters. Bind the two full endpoint
 | Separate peer link keys or session generations | Advance counters only for the authenticated direction and current session. |
 | Reboot with an unverifiable roster or replay record | Hold protected forwarding and preserve USB recovery and permitted stock operation. |
 
-Measure serialized storage at empty and full enrollment, peak RAM, writes per active author, retained state after failed writes and reboot, and delivery recovery on the exact pilot images. Host tests cover counters at zero, block edges and exhaustion, duplicate and out-of-order handling, clock changes, mismatched scopes, failed authentication, lost writes, and full capacity. Run the physical pilot separately from the stock-client release checks.
+Measure serialized storage at empty and full enrollment, peak RAM, writes per active author, retained state after failed writes and reboot, and delivery recovery on the exact pilot images. The durable-profile verification plan calls for counter block edges, exhaustion, out-of-order handling, clock changes, mismatched scopes, failed authentication, lost writes, and full capacity. Current pilot results are recorded separately in the [Alpha test report](alpha-test-report.md). Run the physical pilot separately from the stock-client release checks.

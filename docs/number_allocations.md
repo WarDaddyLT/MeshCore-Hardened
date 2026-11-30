@@ -1,12 +1,12 @@
 # Number Allocations
 
-This document lists unique numbers/identifiers used in various MeshCore protocol payloads.
+This page records the allocation table imported with the [source baseline](source-baseline.md). It applies to the 16-bit application type inside a stock group datagram. The [authenticated Public pilot](authenticated-public-wire-format.md) uses group text and adds no group datagram allocation.
 
-# Group Data Types
+## Group Data Types
 
 The `PAYLOAD_TYPE_GRP_DATA` payloads have a 16-bit data-type field, which identifies which application the packet is for.
 
-To make sure multiple applications can function without interfering with each other, the table below is for reserving various ranges of data-type values. Just modify this table, adding a row, then submit a PR to have it authorised/merged.
+Coordinate new shared allocations with the upstream MeshCore project. A Hardened-only documentation change cannot reserve an identifier in the upstream registry.
 
 NOTE: the range FF00 - FFFF is for use while you're developing, doing POC, and for these you don't need to request to use/allocate.
 

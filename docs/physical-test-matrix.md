@@ -24,7 +24,7 @@ Apply and read back rules through the authorized CLI on each repeater. Start wit
 | C3 | Authenticated application delivery through the managed path | Pilot sender → R1 → R2 → pilot receiver | Receiver verifies the original author and displays one message | Same within local limits | Same with the required local client and peer allows |
 | C4 | Stock private group text | ACTOR → R1 and R2, observed separately | Eligible text forwards within filters and budgets | Unattributable transit is dropped | Unattributable transit is dropped |
 
-C2 covers the management return path. C3 requires a pilot-capable receiving endpoint and proof of both repeater hops.
+C2 covers the management return path. C3 requires a pilot-capable receiving endpoint and proof of both repeater hops. The OLED runs stock firmware for stock-client cases and switches to a dedicated pilot build for C3, then returns to stock.
 
 ## Bad actor client and repeater
 

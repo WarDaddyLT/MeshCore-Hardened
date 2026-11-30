@@ -1,8 +1,6 @@
 # Radio Presets
 
-The radio presets are currently stored on the MeshCore App API server.
-
-This allows us to update the presets without releasing new application updates.
+The upstream MeshCore app can supply suggested radio presets through its configuration API. Presets are app data. Hardened forwarding uses the parameters that are configured on each radio. The [Alpha test report](alpha-test-report.md) records the settings used for physical evidence.
 
 The presets can be fetched from [https://api.meshcore.nz/api/v1/config](https://api.meshcore.nz/api/v1/config)
 
@@ -14,7 +12,7 @@ Once a preset is added, it's unlikely to be changed. Adding too many presets can
 
 At this time, presets provided by the MeshCore App API are just suggestions, but you are free to configure any radio settings through the companion applications, provided they comply with local laws/regulations.
 
-> Note: We are planning to implement deep linking such as meshcore:// URLs, and QR codes so local mesh networks can easily distribute their own settings, without relying on the internet, or all the companion applications to provide all the settings.
+MeshCore channel and contact import links are covered in [QR codes](qr_codes.md). Check the radio parameters and path hash width on every device that should communicate.
 
 ## JSON Response
 

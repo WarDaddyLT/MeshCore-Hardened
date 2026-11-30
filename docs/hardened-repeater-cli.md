@@ -6,7 +6,7 @@ The existing MeshCore repeater CLI and SaveMeshcore filter commands are availabl
 
 The MeshCore USB web configurator's **Access control** panel uses the same `get acl` and `setperm` commands as the serial console. Use that panel or `setperm <64-hex-public-key> 3` over USB to approve a key directly. An enrolled key can use stock repeater login with an empty password where the client permits it.
 
-Normal mode allows the stock remote login to enroll or promote a key through a configured admin password. Use `password <new-password>` to set it or `password` with no argument to clear it. Fresh installs have no admin password configured. Legacy Restricted mode disables password-based enrollment. Guest login follows its separate permissions.
+Normal mode allows the stock remote login to enroll or promote a key through a configured admin password. Use `password <new-password>` to set it or `password` with no argument to clear it. Fresh installs have no admin password configured. Protected, Locked, and a temporary enrollment freeze block password-based enrollment or promotion. Previously enrolled administrators can still authenticate in all modes. Guest login follows its own permissions and freeze checks. [Physical C8 results](alpha-test-report.md)
 
 Use `get acl` on USB to review installed roles and `setperm <64-hex-public-key> 0` to revoke an entry. An unambiguous byte-aligned prefix also works for revocation. In Normal, rotate or clear the enrollment password if a revoked operator knows it.
 
@@ -155,6 +155,10 @@ rules add deny client <full-public-key> local
 ```
 
 Verify each device with `rules status`, `filter`, the specific `rules traffic` query, and `rules list`. A local rule gets its own ID on each repeater. Record each ID for later removal. Check for existing rules before reapplying a command list. Use `rules delete <id>` on each repeater to remove an old local rule. If the repeater already has a signed subnet mode from a development setup, check its effective mode with `rules subnet mode`.
+
+## Authenticated Public bench pilot
+
+The dedicated `MESHCORE_PUBLIC_PILOT` builds use USB provisioning and temporary author and peer bindings. Ordinary repeater targets use the stock packet format. See the [pilot enrollment page](authenticated-public-enrollment.md) and [physical test matrix](physical-test-matrix.md) for the implemented scope and test workflow.
 
 ## Shared policy
 

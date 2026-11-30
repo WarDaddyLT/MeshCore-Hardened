@@ -2,6 +2,10 @@
 
 First Alpha includes single-frame authenticated Public group text through standalone managed repeaters. A legitimate enrolled client should be able to communicate through Protected and Locked while those repeaters stop forwarding traffic associated with locally revoked client and repeater keys. The [project goals](project-goals.md) define the outcome. The [first Alpha plan](implementation-plan.md) retains its stock-client compatibility and physical release gates.
 
+## Current implementation
+
+Dedicated repeater and companion builds implement signed client ingress, authenticated directed handoff, and verified application delivery. The bench uses one author, a fresh scope per run, and manually configured full keys. The current scope, bindings, and author freshness counters are volatile. Permanent multi-client enrollment and replay recovery remain proposed. The [wire format](authenticated-public-wire-format.md) documents the implemented frame, and the [Alpha test report](alpha-test-report.md) separates task-build evidence from exact-image acceptance.
+
 ## Scope and success criteria
 
 - Start with the Public group-text profile and a dedicated pilot companion build. Keep stock companions and the stock app working as today in Normal. Confirm stock interoperability separately for any ordinary Public copy emitted at an approved boundary.
@@ -50,7 +54,7 @@ The pilot carries Public group text through directed links between standalone de
 
 1. Check the radio-frame size, version, stage, route encoding, destination, and configured pilot scope. Bound key and session lookup and apply fixed receive-work limits.
 2. For a directed handoff, check the current peer grant and verify the link proof before scheduling author signature verification. For a client-stage frame, check that this repeater is the designated ingress before scheduling the bounded author check.
-3. Verify the original author signature and check current local author policy. A deny takes precedence in every mode. Protected uses the configured 72-hour allowance for eligible probationary keys. Locked requires the explicit local allow decision. Existing type and category restrictions and airtime budgets still apply.
+3. Verify the original author signature and check current local author policy. A deny takes precedence in every mode. The current pilot requires a local allow in Protected and Locked. A separate [probation task](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/121) exercises the 72-hour allowance for eligible pilot keys in Protected. Existing type and category restrictions and airtime budgets still apply.
 4. Verify the relevant replay state and reserve the accepted freshness values before delivering or queuing the message. Allocate or advance replay state only for an authenticated identity or session. Keep authenticated replay decisions separate from legacy duplicate hints so an invalid frame cannot suppress a later valid one.
 5. For forwarding, select a configured next neighbour, enforce route and airtime bounds, and authenticate the outgoing route under that session. If proof, policy, replay state, route capacity, or session state is unavailable, drop the frame and record an aggregate reason.
 
@@ -78,11 +82,11 @@ For sizing only, take a maximum **185-byte** stock scoped first-hop Public frame
 
 The current 64-byte path allocation caps the 2-byte path at 32 entries. Actual forwarding limits can be lower. Compare with a delegated 20-byte handoff that leaves 25 entries at full stock text size, before adding any identity references. The table is a design estimate. The [candidate directed wire budget](authenticated-public-wire-format.md) accounts for the stage and explicit session reference and omits optional stock transport codes. Verify exact encoding, hop count and the overhead of a directed route on hardware.
 
-### Manual enrollment capacity
+### Proposed manual enrollment capacity
 
-Start by designing for **32 enrolled clients per RAK3401 repeater** and a separate bounded table of trusted direct neighbours. A 48–64-byte record with two durable copies costs 3–4 KiB for 32 clients, 6–8 KiB for 64, and 12–16 KiB for 128 before filesystem overhead. The tested RAK reported roughly 6.3–8.1 KiB of unreferenced filesystem blocks in two configurations. Validate commits, full-table behavior and recovery before choosing the supported limit. Each managed hop needs the enrolled client keys relevant to its forwarding scope, including clients beyond direct radio reach. [RAK storage investigation](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/103)
+The lab pilot has one temporary author binding. The durable design target is **32 enrolled clients per RAK3401 repeater** and a separate bounded table of trusted direct neighbours. A 48–64-byte record with two durable copies costs 3–4 KiB for 32 clients, 6–8 KiB for 64, and 12–16 KiB for 128 before filesystem overhead. The tested RAK reported roughly 6.3–8.1 KiB of unreferenced filesystem blocks in two configurations. Validate commits, full-table behavior and recovery before choosing the supported limit. Each managed hop needs the enrolled client keys relevant to its forwarding scope, including clients beyond direct radio reach. [RAK storage investigation](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/103)
 
-The [enrollment and replay design](authenticated-public-enrollment.md) defines local approval, durable counter blocks, peer session freshness, manual recovery, and the required test inputs.
+The [enrollment and replay page](authenticated-public-enrollment.md) records current behavior and the proposed durable counter blocks, recovery, and verification inputs.
 
 ## Implementation sequence
 

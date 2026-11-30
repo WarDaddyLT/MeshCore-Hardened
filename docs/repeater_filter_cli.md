@@ -1,9 +1,9 @@
 # MeshCore Hardened repeater CLI reference
 
 This page documents the commands and limits MeshCore Hardened adds to MeshCore repeater
-firmware. Everything else is in the upstream [CLI Commands](./cli_commands.md)
-reference, which this fork leaves unchanged so official releases merge cleanly.
-Where the two disagree, this page applies to MeshCore Hardened repeaters.
+firmware. Use the [baseline CLI reference](cli_commands.md) for shared commands and
+the [Hardened administration guide](hardened-repeater-cli.md) for local rules,
+mode changes, and enrollment. The limits below override baseline settings on Hardened repeaters.
 
 ## Enforced repeater settings
 
@@ -46,7 +46,7 @@ These settings keep their upstream meaning:
 
 **Default:** `off`
 
-**Note:** When `on`, the repeater does not forward flood packets that use 1-byte path hashes and have already traversed at least one hop. Flood packets with 2-byte or 3-byte path hashes, zero-hop packets (no path yet), and direct-routed packets are still forwarded.
+**Note:** When `on`, the repeater does not forward flood packets that use 1-byte path hashes and have already traversed at least one hop. Flood packets with 2-byte or 3-byte path hashes, zero-hop packets (no path yet), and direct-routed packets are unaffected by this filter. Other forwarding rules still apply.
 
 ---
 

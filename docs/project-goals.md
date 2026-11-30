@@ -14,6 +14,8 @@ The managed network consists of the repeaters running Hardened. It may be the en
 
 First Alpha operators enter and verify local policy, enrolled client keys, and trusted repeater peers on each standalone managed repeater through the authorized admin CLI. Named subnet membership, subnet onboarding, and automatic policy propagation are post-Alpha milestones. Operators can still isolate an affected part of the network by applying local modes and rules to the relevant repeaters.
 
+Use the [implementation plan](implementation-plan.md) and [Alpha test report](alpha-test-report.md) to track which goals have working firmware and hardware evidence.
+
 ## Threats and remedies
 
 | Threat | How we intend to respond |

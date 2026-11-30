@@ -2,7 +2,7 @@
 
 ## Overview
 
-The nRF52 Power Management module provides battery protection features to prevent over-discharge, minimise likelihood of brownout and flash corruption conditions existing, and enable safe voltage-based recovery.
+When compiled with `NRF52_POWER_MANAGEMENT`, the nRF52 board layer can block low-voltage startup and use supported wake inputs for recovery. A target’s variant flags and board implementation determine which features are available.
 
 ## Features
 
@@ -39,6 +39,7 @@ Shutdown reason codes (stored in GPREGRET2):
 |-------------------------------------------|-------------|-------------|-----------|
 | Seeed Studio XIAO nRF52840 (`xiao_nrf52`) | Yes         | Yes         | Yes       |
 | RAK4631 (`rak4631`)                       | Yes         | Yes         | Yes       |
+| RAK 1W (`rak3401`)                        | Optional compile flag | AIN3 when enabled | Check board and build configuration |
 | Heltec T114 (`heltec_t114`)               | Yes         | Yes         | Yes       |
 | GAT562 Mesh Watch13                       | Yes         | Yes         | Yes       |
 | Promicro nRF52840                         | No          | No          | No        |
@@ -57,7 +58,7 @@ Shutdown reason codes (stored in GPREGRET2):
 | Minewsemi ME25LS01                        | No          | No          | No        |
 
 Notes:
-- "Implemented" reflects Phase 1 (boot lockout + shutdown reason capture).
+- This table describes selected upstream variants. For other targets, check `NRF52_POWER_MANAGEMENT`, `PWRMGT_LPCOMP_AIN`, and the board’s wake configuration in `variants/`.
 - User power-off on Heltec T114 does not enable LPCOMP wake.
 - VBUS detection is used to skip boot lockout on external power, and VBUS wake is configured alongside LPCOMP when supported hardware exposes VBUS to the nRF52.
 

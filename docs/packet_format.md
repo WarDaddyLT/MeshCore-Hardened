@@ -1,6 +1,6 @@
 # Packet Format
 
-This document describes the MeshCore packet format.
+This reference describes the standard MeshCore radio envelope and version-one packet format used by the checked-out firmware. Dedicated builds also recognize the [authenticated Public pilot](authenticated-public-wire-format.md) headers.
 
 - `0xYY` indicates `YY` in hex notation.
 - `0bYY` indicates `YY` in binary notation.
@@ -9,7 +9,7 @@ This document describes the MeshCore packet format.
 
 ## Version 1 Packet Format
 
-This is the protocol level packet structure used in MeshCore firmware v1.12.0
+Version one is the stock packet envelope. Its header version bits and its path hash size are independent.
 
 ```
 [header][transport_codes(optional)][path_length][path][payload]
@@ -41,7 +41,7 @@ This is the protocol level packet structure used in MeshCore firmware v1.12.0
         - `0x0F`/`0b1111` - `PAYLOAD_TYPE_RAW_CUSTOM` - Custom packet (raw bytes, custom encryption)
     - Bits 6-7 - 2-bits - [Payload Version](#payload-versions)
         - `0x00`/`0b00` - v1 - 1-byte src/dest hashes, 2-byte MAC
-        - `0x01`/`0b01` - v2 - Future version (e.g., 2-byte hashes, 4-byte MAC)
+        - `0x01`/`0b01` - v2 - used by the dedicated Hardened authenticated Public pilot
         - `0x02`/`0b10` - v3 - Future version
         - `0x03`/`0b11` - v4 - Future version
 - `transport_codes` - 4 bytes (optional)
@@ -147,6 +147,6 @@ Examples:
 | Value  | Version | Description                                      |
 |--------|---------|--------------------------------------------------|
 | `0x00` | 1       | 1-byte src/dest hashes, 2-byte MAC               |
-| `0x01` | 2       | Future version (e.g., 2-byte hashes, 4-byte MAC) |
+| `0x01` | 2       | Dedicated pilot builds accept the defined group-text and control headers. Other builds reject version two. |
 | `0x02` | 3       | Future version                                   |
 | `0x03` | 4       | Future version                                   |

@@ -4,7 +4,7 @@
 
 ## Integrated candidate
 
-Source `98a34f47246cbe7410c1a4634d3a32cf20e7dffc`. The isolated fixture used 869.618 MHz, 62.5 kHz, SF8, CR 4/8, two-byte paths, and the private bench channel. Preflight confirmed four pinned USB devices. All 88 PlatformIO native tests and 37 hardware-runner unit tests passed.
+Source `98a34f47246cbe7410c1a4634d3a32cf20e7dffc` from the probation integration branch [#121](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/121). The isolated fixture used 869.618 MHz, 62.5 kHz, SF8, CR 4/8, two-byte paths, and the private bench channel. Preflight confirmed four pinned USB devices. All 88 PlatformIO native tests and 37 hardware-runner unit tests passed.
 
 | Role | Application | SHA-256 |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Source `98a34f47246cbe7410c1a4634d3a32cf20e7dffc`. The isolated fixture used 869
 | R3, receiving repeater only | N/A | **INTERRUPTED** `ccf7e6507e594aafbffe9b23d8c2c593` | **NOT RUN** |
 | C2–C8, R4–R8 | See exact-image coverage below | See exact-image coverage below | See exact-image coverage below |
 
-The forward and reverse tests recorded distinct client ingress and authenticated repeater handoff. The interrupted R3 report records peer setup, restoration of R2's starting mode, and both pilot sessions stopped. The runner returns `FAIL` for an interrupted run. R3 has no candidate policy verdict. All C2–C8 and R4–R8 exact-image checks were **NOT RUN**. C7 exercises all relevant modes as one physical run.
+The forward and reverse tests recorded distinct client ingress and authenticated repeater handoff. The interrupted R3 report records peer setup, restoration of R2's starting mode, and both pilot sessions stopped. The runner returns `FAIL` for an interrupted run. R3 has no candidate policy verdict. C2–C8 and R4–R8 were **NOT RUN** on this candidate. C7 exercises all relevant modes as one physical run.
 
 ## Earlier task-build evidence
 

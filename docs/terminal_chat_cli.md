@@ -1,6 +1,6 @@
 # Terminal Chat CLI
 
-Below are the commands you can enter into the Terminal Chat clients:
+These are commands for the `simple_secure_chat` example firmware. Use the [Hardened repeater CLI](hardened-repeater-cli.md) to configure a repeater.
 
 ```
 set freq {frequency}
@@ -32,12 +32,7 @@ set af {air-time-factor}
 ```
 Sets the transmit air-time-factor.
 
-> **Note:** `set dutycycle` is *not* available in Terminal Chat. Every other
-> firmware — Repeater, Room Server, Sensor and Companion Radio — routes its
-> `set`/`get` commands through the shared radio prefs handler and does support
-> it (see [CLI Commands](./cli_commands.md)). Terminal Chat is the sole
-> exception: it has its own inline `set` handler covering only the six options
-> listed above.
+Terminal Chat has its own inline `set` handler and does not expose `set dutycycle`. See the [baseline CLI reference](cli_commands.md) for shared radio settings and [Hardened forwarding controls](hardened-repeater-cli.md#forwarding-controls-by-packet-type-and-category) for repeater policy.
 
 
 ```
