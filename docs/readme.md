@@ -18,6 +18,8 @@ Start with the project goals and the repeater CLI. Use the Alpha test report to 
 
 | Document | What it covers |
 | --- | --- |
+| [Operator guide](operator-guide.md) | Repeater, Bluetooth and USB client, and room setup. Examples for every Hardened feature, with readback and recovery. |
+| [Firmware catalog](firmware-catalog.md) | Every configured standard target, grouped by repeater, Bluetooth companion, USB companion, and room server. |
 | [Hardened repeater CLI](hardened-repeater-cli.md) | Administrator enrollment, local rules, mode changes, quotas, notices, and optional services. |
 | [Repeater filters and enforced settings](repeater_filter_cli.md) | SaveMeshcore filter defaults, packet selection, and repeater-specific safety limits. |
 | [Baseline MeshCore CLI](cli_commands.md) | Shared commands for repeaters, room servers, and sensors, with links to Hardened overrides. |

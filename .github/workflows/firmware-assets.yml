@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Standard repeater firmware or isolated authenticated pilot
+        description: Firmware role or isolated authenticated pilot
         type: choice
-        options: [repeater, pilot]
+        options: [repeater, companion-ble, companion-usb, room-server, pilot]
         default: repeater
       targets:
         description: Space-separated PlatformIO environments (blank uses the profile defaults)
@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ${{ fromJSON(github.event_name == 'pull_request' && '["repeater", "pilot"]' || format('["{0}"]', inputs.profile || 'repeater')) }}
+        profile: ${{ fromJSON(github.event_name == 'pull_request' && '["repeater", "companion-ble", "companion-usb", "room-server", "pilot"]' || format('["{0}"]', inputs.profile || 'repeater')) }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -52,8 +52,13 @@ jobs:
             for target in "${targets[@]}"; do
               args+=(--target "$target")
             done
-          elif [[ "$PROFILE" == repeater ]]; then
-            args+=(--target RAK_3401_repeater --target ThinkNode_M5_Repeater)
+          else
+            case "$PROFILE" in
+              repeater) args+=(--target RAK_3401_repeater --target ThinkNode_M5_Repeater) ;;
+              companion-ble) args+=(--target RAK_3401_companion_radio_ble) ;;
+              companion-usb) args+=(--target RAK_3401_companion_radio_usb) ;;
+              room-server) args+=(--target RAK_3401_room_server) ;;
+            esac
           fi
           bash build.sh build-firmware-assets "${args[@]}"
           {
@@ -68,7 +73,7 @@ jobs:
         run: sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: firmware-${{ matrix.profile }}-${{ github.sha }}
+          name: firmware-${{ matrix.profile }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/firmware/
           if-no-files-found: error
           retention-days: 7

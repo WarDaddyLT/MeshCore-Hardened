@@ -6,7 +6,7 @@
 
 **Keep legitimate messages moving through the repeaters you manage.** MeshCore Hardened adds practical controls for spam, floods, and misconfigured devices on LoRa meshes. Operators can filter traffic, restrict verified clients and peers, and check what a repeater actually forwarded or dropped. Stock MeshCore companions and apps continue to use ordinary messaging in **Normal** mode.
 
-[Get started](#get-started) · [Features and commands](#features-and-commands) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
+[Firmware catalog](docs/firmware-catalog.md) · [Get started](#get-started) · [Operator guide](docs/operator-guide.md) · [Features and commands](#features-and-commands) · [Common incidents](#respond-to-common-incidents) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
 
 ## What you get
 
@@ -16,14 +16,21 @@
 | **SaveMeshcore** | Persistent filters for already-forwarded 1-byte floods, data and custom payloads, and stock Public group traffic. Repeater safety limits cover path hash width, multi-ACKs, loop detection, and advert intervals. |
 | **Hardened** | Client and repeater allow and deny rules, Normal/Protected/Locked modes, probation and temporary enrollment freezes, packet and airtime limits, verified neighbour notices, administrator controls, and policy recovery. |
 
-The [complete feature and protocol inventory](docs/meshcore-differences.md) covers additions and behavior changes relative to stock MeshCore, including optional and post-Alpha features.
+The [feature and protocol inventory](docs/meshcore-differences.md) lists additions and behavior changes relative to stock MeshCore. The [operator guide](docs/operator-guide.md) covers how to configure, verify, and undo each feature, including optional and post-Alpha features.
+
+## Firmware downloads
+
+**The full release suite covers 430 configured targets** across repeater, Bluetooth companion, USB companion, and room-server firmware. Pick the exact board and role from the [firmware catalog](docs/firmware-catalog.md). All configured release roles are available for on-demand builds.
+
+[Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) · [On-demand and nightly builds](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) · [Image formats and release guide](RELEASE.md)
 
 ## Get started
 
-1. **Pick the exact board.** The RAK 1W uses `RAK_3401_repeater`. The ThinkNode M5 uses `ThinkNode_M5_Repeater`. The RAK4631 has a separate target.
-2. **Get the firmware.** Download a matching file from [Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) or a development package from [GitHub Actions](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml). The RAK 1W and ThinkNode M5 build nightly from `main`. Other boards and lab pilot targets are available on demand. Check `SHA256SUMS.txt` before flashing.
-3. **Back up and flash.** Use the board’s application update procedure to preserve identity and settings. Supported nRF52 bootloaders use UF2 or a serial DFU ZIP. ThinkNode M5 uses an application BIN for an existing compatible layout or a merged BIN for initial installation. [Firmware formats, local builds, and release guide](RELEASE.md)
-4. **Check and configure over USB.** Open the serial console at **115200 baud** with a carriage return line ending. Use the commands below to confirm the firmware, radio settings, filters, and operating mode. Match the network’s radio settings, then use Normal for initial checkout. [Repeater setup and recovery](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
+1. **Download firmware** for your board and role from the [full catalog](docs/firmware-catalog.md). Verify its SHA-256 against `SHA256SUMS.txt`.
+2. **Back up and flash.** Use the board’s application update procedure to preserve identity and settings. Supported nRF52 bootloaders use UF2 or a serial DFU ZIP. ESP32 targets typically offer an application BIN for an existing compatible layout and a merged BIN for initial installation. [Firmware formats, local builds, and release guide](RELEASE.md)
+3. **Configure your role.** Follow the setup for a [repeater](docs/operator-guide.md#set-up-a-repeater), [Bluetooth or USB companion](docs/operator-guide.md#set-up-bluetooth-and-usb-companions), or [room server](docs/operator-guide.md#set-up-a-standalone-room-or-inspect-the-experimental-admin-room).
+
+For a repeater quick check, open USB serial at **115200 baud** with a carriage return line ending. Run these read-only commands, match the network’s radio settings, and use Normal for initial checkout.
 
 ```text
 ver
@@ -31,6 +38,8 @@ get radio
 filter
 rules status
 ```
+
+For a companion, pair the Bluetooth or USB image with the appropriate app or host, match the repeater’s radio settings, and import contacts or channels. For example, use `advert.zerohop` on the repeater to introduce it to a nearby companion, then check the imported key against `get public.key`. The [operator guide](docs/operator-guide.md) walks through repeater, client, and room setup and gives a working example for each feature.
 
 ## Features and commands
 
@@ -66,6 +75,21 @@ Use `rules add deny client <full-public-key> local` to deny a verified client. U
 
 For First Alpha, apply and verify local rules on each repeater that should enforce them. The optional read-only admin room and post-Alpha shared-policy features are described in the [Hardened CLI guide](docs/hardened-repeater-cli.md).
 
+## Respond to common incidents
+
+| Situation | What to do | Expected outcome |
+| --- | --- | --- |
+| You know the public key of an abusive client or misconfigured device. | Check it with `rules device client <key>`. Run `rules add deny client <key> local` on each repeater that should enforce the ban. Verify the decision and save the returned rule ID. | Those repeaters block eligible traffic attributable to the key. The deny wins over an allow. |
+| A trusted repeater should stop carrying protected traffic. | Run `rules add deny repeater <key> local` on each managed repeater that should reject it. Verify with `rules device repeater <key>`. | Authenticated pilot links from that peer are refused where the deny applies. Ordinary legacy transit still follows its observable packet policy. |
+| Spam is on stock Public, or it carries no verifiable sender key. | Use `filter public on` for stock Public. For category-wide pressure, use `rules traffic category group-text limit 30`. Check `rules drops group-text` and test ordinary messaging you still want to carry. | The repeater filters Public or caps group-text forwarding. Unattributed senders in the same category share its budget. |
+| A bad actor floods with data or raw custom packets. | Check `filter data` and enable it with `filter data on` if appropriate. Check `rules drops` and confirm an unaffected traffic class still forwards. | The inherited filter drops group data, reserved unsigned types, and raw custom traffic without applying a blanket group-text ban. |
+| A banned client keeps returning with new keys. | Use `rules mode protected` and check `rules device client <new-key>` after a fresh signed advert. Use `rules freeze start 60` to pause new automatic enrollment for 60 minutes if the incident is active. | A replacement starts at zero probation allowance. During the freeze, new automatic probation and password enrollment are held. |
+| You need to contain an incident around one repeater. | First add local allows for the verified keys you want to keep. Run `rules mode locked` on that repeater and verify `rules status`. Restore with `rules mode normal` when ready. | That repeater forwards only eligible attributable traffic from explicitly approved keys. Apply the same policy separately on any other repeater that needs it. |
+| An administrator loses a radio or knows an old enrollment password. | Over USB, run `setperm <key> 0` and confirm with `get acl`. Rotate the enrollment password with `password <new-password>` or clear it with `password`. | The old key loses administrator authority. The old password can no longer enroll it again in Normal. |
+| The repeater holds forwarding after a storage problem. | Over USB, run `rules recovery`. If a verified revision is available, run `rules recover <revision>`, review `rules list` and `rules status`, then run `rules resume`. | Forwarding resumes with the reviewed rules once recovery is complete. |
+
+Hardened enforces these decisions on repeaters you manage. Direct RF reception and unmanaged repeaters can still carry traffic outside that policy. See the [operator guide](docs/operator-guide.md) for setup, verification, and rollback examples.
+
 ## Messaging compatibility
 
 **Ordinary traffic keeps the stock MeshCore wire format.** A repeater can tie a signed advert to a public key, but ordinary stock group text and data carry no verifiable individual sender key. Use channel, type, or category controls for that traffic. Protected and Locked drop unattributable transit, including ordinary group text on private channels.
@@ -74,7 +98,7 @@ For First Alpha, apply and verify local rules on each repeater that should enfor
 
 ## Bench results
 
-Testing uses two managed repeaters and two companions on an isolated LoRa bench. The report records firmware hashes, route evidence, and results by mode.
+The isolated LoRa bench uses a RAK 1W and ThinkNode M5 as repeaters, plus two companions. The report records firmware hashes, route evidence, and results by mode.
 
 | What was tested | What the bench observed |
 | --- | --- |

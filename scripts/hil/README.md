@@ -165,7 +165,7 @@ python scripts/hil/flash_public_pilot.py --config <private-config> \
   --config <private-pilot-config> --report <report-path>
 ```
 
-The pilot build is USB-only on the e-ink. It uses direct pilot frames with the authenticated Public wire profile and encrypts the bench message with the saved private test channel key. Each run provisions a fresh random scope and one author and peer per repeater. It clears the volatile pilot state at the end. Keep the topology and USB bench isolated. The report distinguishes the R1 ingress from the R2 handoff and includes the configured build hashes. Production enrollment, durable author replay state, and an authenticated receiving companion remain separate work.
+The pilot build is USB-only on the e-ink. It uses direct pilot frames with the authenticated Public wire profile and encrypts the bench message with the saved private test channel key. Each run provisions a fresh random scope and one author and peer per repeater. It clears the volatile pilot state at the end. Keep the topology and USB bench isolated. The report distinguishes the R1 ingress from the R2 handoff and includes the configured build hashes. Production enrollment and durable author replay state remain separate work. To verify authenticated delivery to the OLED, use the receiving companion workflow below.
 
 Add `--pilot-reverse` to test ThinkNode ingress and RAK handoff receipt. Use `--pilot-mode protected` or `--pilot-mode locked` to test an explicitly allowed client in the strict modes. The runner records temporary policy IDs, restores the starting modes, and verifies removal. When only repeater firmware changed, the installer accepts `--repeaters-only` and carries the pinned ADMIN image hash forward.
 

@@ -1,13 +1,14 @@
-name: MeshCore Hardened repeater release
+name: MeshCore firmware suite release
 
 on:
   push:
     tags:
+      - 'firmware-v*-hardened*'
       - 'repeater-v*-hardened*'
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing repeater release tag
+        description: Existing firmware suite or legacy repeater release tag
         required: true
         type: string
 
@@ -15,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: repeater-release-${{ inputs.tag || github.ref_name }}
+  group: firmware-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -27,19 +28,24 @@ jobs:
       commit: ${{ steps.source.outputs.commit }}
       date: ${{ steps.source.outputs.date }}
       targets: ${{ steps.source.outputs.targets }}
+      batches: ${{ steps.source.outputs.batches }}
+      profile: ${{ steps.tag.outputs.profile }}
     steps:
       - name: Validate release tag
         id: tag
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if [[ ! "$RELEASE_TAG" =~ ^repeater-v[0-9]+\.[0-9]+\.[0-9]+-hardened(\.[1-9][0-9]*)?$ ]]; then
-            echo 'Expected repeater-vX.Y.Z-hardened or repeater-vX.Y.Z-hardened.N' >&2
+          if [[ ! "$RELEASE_TAG" =~ ^(firmware|repeater)-v[0-9]+\.[0-9]+\.[0-9]+-hardened(\.[1-9][0-9]*)?$ ]]; then
+            echo 'Expected firmware-vX.Y.Z-hardened or the legacy repeater-vX.Y.Z-hardened tag' >&2
             exit 1
           fi
+          profile=suite
+          if [[ "$RELEASE_TAG" == repeater-* ]]; then profile=legacy-repeater; fi
           {
             echo "tag=$RELEASE_TAG"
-            echo "version=${RELEASE_TAG#repeater-}"
+            echo "version=${RELEASE_TAG#*-}"
+            echo "profile=$profile"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
@@ -48,16 +54,21 @@ jobs:
       - uses: ./.github/actions/setup-build-environment
       - name: Resolve commit and build matrix
         id: source
+        env:
+          PROFILE: ${{ steps.tag.outputs.profile }}
         run: |
           set -o pipefail
           commit=$(git rev-parse HEAD)
           build_date=$(TZ=UTC git show -s --format=%cd --date=iso-strict-local HEAD | cut -c1-10)
-          targets=$(bash build.sh build-repeater-firmwares --list | jq -Rsc 'split("\n") | map(select(length > 0))')
+          targets=$(bash build.sh build-firmware-assets --profile "$PROFILE" --list | jq -Rsc 'split("\n") | map(select(length > 0))')
           test "$(jq length <<< "$targets")" -gt 0
+          batches=$(jq -c '[range(0; length; 4) as $i | {id: $i, targets: .[$i:$i + 4]}]' <<< "$targets")
+          test "$(jq length <<< "$batches")" -le 256
           {
             echo "commit=$commit"
             echo "date=$build_date"
             echo "targets=$targets"
+            echo "batches=$batches"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -66,25 +77,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(needs.prepare.outputs.targets) }}
+        batch: ${{ fromJSON(needs.prepare.outputs.batches) }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
       - uses: ./.github/actions/setup-build-environment
-      - name: Build and package repeater firmware
+      - name: Build and package firmware batch
         env:
-          TARGET: ${{ matrix.target }}
+          TARGETS: ${{ toJSON(matrix.batch.targets) }}
+          PROFILE: ${{ needs.prepare.outputs.profile }}
           VERSION: ${{ needs.prepare.outputs.version }}
           FIRMWARE_BUILD_DATE: ${{ needs.prepare.outputs.date }}
         run: |
-          bash build.sh build-repeater-firmwares --version "$VERSION" \
-            --target "$TARGET" --output "$RUNNER_TEMP/repeater-firmware"
+          while IFS= read -r target; do
+            bash build.sh build-firmware-assets --profile "$PROFILE" --version "$VERSION" \
+              --target "$target" --output "$RUNNER_TEMP/firmware-batch/repeater-$target"
+          done < <(jq -r '.[]' <<< "$TARGETS")
       - uses: actions/upload-artifact@v7
         with:
-          name: repeater-${{ matrix.target }}
-          path: ${{ runner.temp }}/repeater-firmware/
+          name: firmware-batch-${{ matrix.batch.id }}
+          path: ${{ runner.temp }}/firmware-batch/
           if-no-files-found: error
           overwrite: true
 
@@ -100,7 +114,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: repeater-*
+          pattern: firmware-batch-*
+          merge-multiple: true
           path: ${{ runner.temp }}/repeater-artifacts
       - name: Verify and combine firmware
         env:
@@ -131,8 +146,8 @@ jobs:
             fi
           else
             gh release create "$TAG" --verify-tag --draft \
-              --title "MeshCore Hardened Repeater Firmware $VERSION" \
-              --notes "Repeater firmware built from $SOURCE_COMMIT. Use SHA256SUMS.txt to verify the firmware files."
+              --title "MeshCore Firmware $VERSION" \
+              --notes "Firmware built from $SOURCE_COMMIT. Use SHA256SUMS.txt to verify the firmware files."
           fi
 
           directory="$RUNNER_TEMP/repeater-release"
