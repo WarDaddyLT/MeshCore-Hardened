@@ -71,7 +71,7 @@ Make applied mode and revision available through authenticated, on-demand peer s
 
 Start with single-frame authenticated Public group text in First Alpha. Bind the message to its enrolled author, channel and scope, type, and freshness. Managed repeaters and capable receiving clients independently verify the author’s proof. Authenticate each directed repeater handoff separately and retain the original proof across managed hops. Each repeater applies locally committed authorization, revocation, and forwarding limits. A revoked credential stops participating where the operator has applied the revocation.
 
-Design authenticated private group messaging, direct client delivery, and additional packet categories separately. Cover reboot, disconnected repeaters, and stale local policy before relying on enforcement across a segment. Preserve stock interoperability in Normal. See the [authenticated messaging implementation plan](docs/authenticated-messaging-plan.md).
+Design authenticated private group messaging, direct client delivery, and additional packet categories separately. Cover reboot, disconnected repeaters, and stale local policy before relying on enforcement across a segment. Preserve stock interoperability in Normal. See the [authenticated messaging implementation plan](authenticated-messaging-plan.md).
 
 ## General hardening
 
@@ -88,4 +88,4 @@ Measure legitimate stock-client message delivery and delay before, during, and a
 
 For authenticated messaging, demonstrate on the four-device bench that an enrolled client’s protected message crosses both repeaters, a revoked client’s protected message stops when both repeaters have applied the ban, and the enrolled client continues communicating. Record route evidence, delivery, delay, and the cost in bytes, airtime, and device resources.
 
-The [README](README.md) describes the current firmware. The [implementation plan](docs/implementation-plan.md) records work in progress and validation evidence.
+The [README](https://github.com/WarDaddyLT/MeshCore-Hardened#readme) describes the current firmware. The [implementation plan](implementation-plan.md) records work in progress and validation evidence.

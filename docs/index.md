@@ -1,8 +1,13 @@
 # Introduction
 
-Welcome to the MeshCore documentation.
+## MeshCore Hardened
 
-Below are a few quick start guides.
+- [Project goals](project-goals.md)
+- [First Alpha implementation plan](implementation-plan.md)
+- [Physical LoRa test matrix](physical-test-matrix.md)
+- [Alpha test report](alpha-test-report.md)
+
+## MeshCore reference
 
 - [Frequently Asked Questions](./faq.md)
 - [CLI Commands](./cli_commands.md)

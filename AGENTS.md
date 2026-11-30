@@ -232,7 +232,7 @@ Two managed repeaters can synchronize **active rules, deletion markers and monot
 
 ## 11. Four-device USB/RF test bench for release validation
 
-Use [TESTS.MD](TESTS.MD) for the First Alpha physical link and operating-mode matrix. Keep recorded observations and expected outcomes distinct.
+Use [the physical LoRa test matrix](docs/physical-test-matrix.md) for the First Alpha physical link and operating-mode matrix. Keep recorded observations and expected outcomes distinct.
 
 Provide **automated hardware-in-loop (HIL) testing using exactly four real MeshCore devices**, each separately connected to a **USB serial port** on one test computer. USB is for control/logging; **real LoRa radio links** are used for traffic and routing tests. Do not substitute four virtual serial ports or mock packets and report the outcome as hardware validation.
 

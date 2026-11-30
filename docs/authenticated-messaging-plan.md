@@ -1,6 +1,6 @@
 # Authenticated messaging implementation plan
 
-First Alpha includes single-frame authenticated Public group text through standalone managed repeaters. A legitimate enrolled client should be able to communicate through Protected and Locked while those repeaters stop forwarding traffic associated with locally revoked client and repeater keys. The [project goals](../GOALS.MD) define the outcome. The [first Alpha plan](implementation-plan.md) retains its stock-client compatibility and physical release gates.
+First Alpha includes single-frame authenticated Public group text through standalone managed repeaters. A legitimate enrolled client should be able to communicate through Protected and Locked while those repeaters stop forwarding traffic associated with locally revoked client and repeater keys. The [project goals](project-goals.md) define the outcome. The [first Alpha plan](implementation-plan.md) retains its stock-client compatibility and physical release gates.
 
 ## Scope and success criteria
 
