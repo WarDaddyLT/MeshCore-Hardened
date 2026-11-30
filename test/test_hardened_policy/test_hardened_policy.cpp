@@ -2,6 +2,7 @@
 #include "PolicyPeerSession.h"
 #include "ReceiveWork.h"
 #include "RuleStore.h"
+#include <helpers/AuthenticatedPublicDelivery.h>
 #include <helpers/AuthenticatedPublicSession.h>
 
 namespace {
@@ -114,6 +115,49 @@ TEST(HardenedPolicy, PublicPilotPeersAgreeOnDirectionalSessions) {
   EXPECT_TRUE(responder.canReceive(1));
   responder.received(1);
   EXPECT_FALSE(responder.canReceive(1));
+}
+
+TEST(HardenedPolicy, PilotRecipientRequiresBothProofsAndTheLocalChannel) {
+  namespace pilot = mesh::authenticated_public;
+  TestRandom rng;
+  mesh::LocalIdentity author(&rng), ingress(&rng), relay(&rng), receiver(&rng);
+  pilot::Session sender, recipient;
+  uint8_t scope[pilot::ScopeSize] = {1};
+  uint8_t first[pilot::TokenSize] = {1, 0, 0, 0, 1};
+  uint8_t second[pilot::TokenSize] = {2, 0, 0, 0, 1};
+  uint8_t a[pilot::MaxFrameSize], b[pilot::MaxFrameSize], c[pilot::SetupSize];
+  ASSERT_EQ(sender.begin(a, scope, relay, receiver, first, 1), pilot::SetupSize);
+  ASSERT_EQ(recipient.receive(b, a, pilot::SetupSize, scope, receiver, relay, second, 2), pilot::SetupSize);
+  ASSERT_EQ(sender.receive(c, b, pilot::SetupSize, scope, relay, receiver, nullptr, 3), pilot::SetupSize);
+  sender.queued(true, 4);
+  EXPECT_EQ(recipient.receive(b, c, sizeof c, scope, receiver, relay, nullptr, 5), 0u);
+  ASSERT_TRUE(recipient.active());
+
+  uint8_t channel[PUB_KEY_SIZE] = {2};
+  uint8_t wrongChannel[PUB_KEY_SIZE] = {3};
+  const uint8_t text[] = {1, 2, 3, 4, TXT_TYPE_PLAIN, 'h', 'i'};
+  uint8_t body[pilot::MaxGroupBodySize] = {pilot::PublicHash};
+  const auto groupLength = 1 + mesh::Utils::encryptThenMAC(channel, body + 1, text, sizeof text);
+  pilot::FrameView original, delivery;
+  ASSERT_TRUE(original.parse(a, pilot::writeIngress(a, sizeof a, scope, author, ingress, 8, 21, body, groupLength)));
+  ASSERT_TRUE(delivery.parse(b, pilot::writeHandoff(b, sizeof b, original, receiver.pub_key, 1, scope,
+                                                 relay, receiver, sender.txKey(), sender.txRef(), 1)));
+  uint8_t plaintext[16]{};
+  uint32_t last = 0;
+  auto open = [&](const mesh::Identity& expectedRelay, const mesh::Identity& expectedAuthor,
+                  const uint8_t (&key)[PUB_KEY_SIZE]) {
+    return pilot::openDelivery(delivery, scope, receiver, expectedRelay, expectedAuthor, ingress, 8,
+                               key, recipient, last, plaintext, sizeof plaintext);
+  };
+  EXPECT_EQ(open(ingress, author, channel), 0u);
+  EXPECT_EQ(open(relay, ingress, channel), 0u);
+  EXPECT_EQ(open(relay, author, wrongChannel), 0u);
+  EXPECT_EQ(last, 0u);
+  EXPECT_TRUE(recipient.canReceive(1));
+  EXPECT_EQ(open(relay, author, channel), sizeof plaintext);
+  EXPECT_EQ(memcmp(plaintext, text, sizeof text), 0);
+  EXPECT_EQ(last, 21u);
+  EXPECT_EQ(open(relay, author, channel), 0u);
 }
 
 TEST(HardenedPolicy, ReclaimsOnlyInactiveSlotBeforeStaging) {

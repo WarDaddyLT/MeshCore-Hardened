@@ -15,6 +15,12 @@ bool MyMesh::pilotPeerAllowed() const {
   return decision != RuleStore::Denied;
 }
 
+bool MyMesh::pilotDeliveryAllowed() const {
+  if (!_pilotDeliverySet) return false;
+  const auto decision = _rules.decide(RuleStore::Client, _pilotDelivery.pub_key);
+  return decision == RuleStore::Allowed || (decision == RuleStore::Unknown && _rules.mode() == RuleStore::Normal);
+}
+
 bool MyMesh::pilotToken(uint8_t* token) {
   if (!_pilotEpoch) _pilotEpoch = _rules.reservePeerEpoch();
   if (!_pilotEpoch || _pilotToken == UINT32_MAX) return false;
@@ -36,19 +42,43 @@ bool MyMesh::queuePilot(const uint8_t* frame, size_t length, bool forwarding) {
   return true;
 }
 
+bool MyMesh::connectPilot(pilot::Session& session, const mesh::Identity& peer) {
+  uint8_t frame[pilot::SetupSize], nonce[pilot::TokenSize];
+  session.expire(millis());
+  if (mesh::Utils::isZeroes(_pilotScope, sizeof _pilotScope) || !pilotToken(nonce)) return false;
+  const size_t length = session.begin(frame, _pilotScope, self_id, peer, nonce, millis());
+  const bool queued = queuePilot(frame, length, false);
+  if (length) session.queued(queued, millis());
+  return queued;
+}
+
+void MyMesh::receivePilotSetup(pilot::Session& session, const mesh::Identity& peer,
+                               const uint8_t* frame, size_t length) {
+  if (!_pilotReceive.admit(millis())) return;
+  uint8_t nonce[pilot::TokenSize]{};
+  if (frame[2] == static_cast<uint8_t>(pilot::Setup::Challenge) && !pilotToken(nonce)) return;
+  uint8_t response[pilot::SetupSize];
+  const auto size = session.receive(response, frame, length, _pilotScope, self_id, peer, nonce, millis());
+  if (size) session.queued(queuePilot(response, size, false), millis());
+}
+
 bool MyMesh::pilotCommand(const char* command, char* reply) {
   if (strncmp(command, "pilot ", 6)) return false;
   command += 6;
   if (!strcmp(command, "stats")) {
     _pilotSession.expire(millis());
+    _pilotDeliverySession.expire(millis());
     if (!pilotPeerAllowed()) _pilotSession.reset();
-    snprintf(reply, 150, "session=%u ingress=%lu handoff=%lu queued=%lu last=%lu peer-drop=%lu",
+    if (!pilotDeliveryAllowed()) _pilotDeliverySession.reset();
+    snprintf(reply, 150, "session=%u ingress=%lu handoff=%lu queued=%lu last=%lu peer-drop=%lu egress=%u sent=%lu",
         unsigned(_pilotSession.active()), _pilotIngressCount, _pilotHandoffCount, _pilotQueued,
-        static_cast<unsigned long>(_pilotLast), _pilotPeerPolicyDrops);
+        static_cast<unsigned long>(_pilotLast), _pilotPeerPolicyDrops,
+        unsigned(_pilotDeliverySession.active()), _pilotDeliveryQueued);
   } else if (!strcmp(command, "stop")) {
     _pilotSession.reset();
+    _pilotDeliverySession.reset();
     memset(_pilotScope, 0, sizeof _pilotScope);
-    _pilotPeerSet = _pilotAuthorSet = false;
+    _pilotPeerSet = _pilotAuthorSet = _pilotDeliverySet = false;
     strcpy(reply, "OK");
   } else if (!strncmp(command, "scope ", 6)) {
     uint8_t scope[pilot::ScopeSize];
@@ -59,6 +89,7 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
       memcpy(_pilotScope, scope, sizeof scope);
       _pilotIngressCount = _pilotHandoffCount = _pilotQueued = 0;
       _pilotPeerPolicyDrops = 0;
+      _pilotDeliveryQueued = 0;
       _pilotLast = 0;
       strcpy(reply, "OK");
     } else strcpy(reply, "Err - stop pilot and set a fresh scope");
@@ -86,18 +117,21 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
       _pilotAuthorSet = true;
       strcpy(reply, "OK");
     } else strcpy(reply, "Err - set one author and ingress per pilot");
+  } else if (!strncmp(command, "delivery ", 9)) {
+    uint8_t key[PUB_KEY_SIZE];
+    if (!_pilotDeliverySet && _pilotPeerSet && savemesh::isHex(command + 9, 2 * PUB_KEY_SIZE)
+        && mesh::Utils::fromHex(key, sizeof key, command + 9)
+        && !self_id.matches(key) && !_pilotPeer.matches(key) && !mesh::Utils::isZeroes(key, sizeof key)) {
+      _pilotDelivery = mesh::Identity(key);
+      _pilotDeliverySet = true;
+      strcpy(reply, "OK");
+    } else strcpy(reply, "Err - set one pilot recipient after the repeater peer");
   } else if (!strcmp(command, "connect")) {
-    uint8_t frame[pilot::SetupSize], nonce[pilot::TokenSize];
-    _pilotSession.expire(millis());
-    if (!pilotPeerAllowed() || mesh::Utils::isZeroes(_pilotScope, sizeof _pilotScope)
-        || !pilotToken(nonce)) {
-      strcpy(reply, "Err - pilot peer unavailable");
-    } else {
-      const size_t length = _pilotSession.begin(frame, _pilotScope, self_id, _pilotPeer, nonce, millis());
-      const bool queued = queuePilot(frame, length, false);
-      if (length) _pilotSession.queued(queued, millis());
-      strcpy(reply, queued ? "OK" : "Err - pilot session or queue busy");
-    }
+    const bool queued = pilotPeerAllowed() && connectPilot(_pilotSession, _pilotPeer);
+    strcpy(reply, queued ? "OK" : "Err - pilot peer or queue unavailable");
+  } else if (!strcmp(command, "delivery-connect")) {
+    const bool queued = pilotDeliveryAllowed() && connectPilot(_pilotDeliverySession, _pilotDelivery);
+    strcpy(reply, queued ? "OK" : "Err - pilot recipient or queue unavailable");
   } else strcpy(reply, "Err - unknown pilot command");
   return true;
 }
@@ -105,6 +139,22 @@ bool MyMesh::pilotCommand(const char* command, char* reply) {
 void MyMesh::receivePilot(const mesh::Packet& packet) {
   if (mesh::Utils::isZeroes(_pilotScope, sizeof _pilotScope)) return;
   _pilotSession.expire(millis());
+  _pilotDeliverySession.expire(millis());
+  if (packet.header == pilot::ControlHeader && _pilotDeliverySet) {
+    const auto* first = packet.payload + 1;
+    const auto* second = first + PUB_KEY_SIZE;
+    if ((self_id.matches(first) && _pilotDelivery.matches(second))
+        || (_pilotDelivery.matches(first) && self_id.matches(second))) {
+      if (pilotDeliveryAllowed()) {
+        uint8_t setup[pilot::SetupSize];
+        const auto length = packet.writeTo(setup);
+        receivePilotSetup(_pilotDeliverySession, _pilotDelivery, setup, length);
+      } else {
+        _pilotDeliverySession.reset();
+      }
+      return;
+    }
+  }
   if (!pilotPeerAllowed()) {
     _pilotSession.reset();
     if (packet.header == pilot::ControlHeader
@@ -116,12 +166,7 @@ void MyMesh::receivePilot(const mesh::Packet& packet) {
   uint8_t frame[MAX_TRANS_UNIT];
   const size_t length = packet.writeTo(frame);
   if (packet.header == pilot::ControlHeader) {
-    if (!_pilotReceive.admit(millis())) return;
-    uint8_t nonce[pilot::TokenSize]{};
-    if (frame[2] == static_cast<uint8_t>(pilot::Setup::Challenge) && !pilotToken(nonce)) return;
-    uint8_t response[pilot::SetupSize];
-    const auto size = _pilotSession.receive(response, frame, length, _pilotScope, self_id, _pilotPeer, nonce, millis());
-    if (size) _pilotSession.queued(queuePilot(response, size, false), millis());
+    receivePilotSetup(_pilotSession, _pilotPeer, frame, length);
     return;
   }
   if (!_pilotAuthorSet || _prefs.disable_fwd || !_rules.transitAllowed()
@@ -153,6 +198,16 @@ void MyMesh::receivePilot(const mesh::Packet& packet) {
     ++_pilotIngressCount;
     ++_pilotQueued;
   } else {
+    if (_pilotDeliverySet) {
+      if (!pilotDeliveryAllowed() || !_pilotDeliverySession.active()) return;
+      uint8_t output[pilot::MaxFrameSize];
+      const auto sequence = _pilotDeliverySession.nextSequence();
+      const auto size = pilot::writeHandoff(output, sizeof output, view, _pilotDelivery.pub_key, 1,
+          _pilotScope, self_id, _pilotDelivery, _pilotDeliverySession.txKey(), _pilotDeliverySession.txRef(), sequence);
+      if (!queuePilot(output, size, true)) return;
+      _pilotDeliverySession.sent(sequence);
+      ++_pilotDeliveryQueued;
+    }
     _pilotSession.received(view.linkSequence());
     ++_pilotHandoffCount;
   }

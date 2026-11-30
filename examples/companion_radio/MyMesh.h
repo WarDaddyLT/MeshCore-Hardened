@@ -68,6 +68,9 @@
 
 #include <helpers/BaseChatMesh.h>
 #include <helpers/TransportKeyStore.h>
+#ifdef MESHCORE_PUBLIC_PILOT
+#include <helpers/AuthenticatedPublicDelivery.h>
+#endif
 
 /* -------------------------------------------------------------------------------------- */
 
@@ -121,15 +124,27 @@ public:
 
   void loop();
   void handleCmdFrame(size_t len);
-#ifdef MESHCORE_PUBLIC_PILOT
 private:
+  static constexpr uint8_t ERR_CODE_ILLEGAL_ARG = 6;
+#ifdef MESHCORE_PUBLIC_PILOT
   uint32_t _pilotCounter = 0;
+  mesh::authenticated_public::Session _pilotReceiveSession;
+  mesh::Identity _pilotReceivePeer, _pilotReceiveAuthor, _pilotReceiveIngress;
+  uint8_t _pilotReceiveScope[mesh::authenticated_public::ScopeSize]{};
+  uint8_t _pilotReceiveChannel = 0;
+  uint32_t _pilotReceiveReference = 0, _pilotReceiveLast = 0, _pilotReceiveCount = 0;
+  uint32_t _pilotReceiveWindow = 0;
+  uint8_t _pilotReceiveWork = 0;
+  uint8_t _pilotReceiveText[mesh::authenticated_public::MaxGroupBodySize - 3]{};
+  size_t _pilotReceiveLength = 0;
+  bool handlePilotReceiveCommand(size_t length);
+  mesh::DispatcherAction onRecvPacket(mesh::Packet* packet) override;
   mesh::Identity _pilotStatusPeer;
   uint32_t _pilotStatusArmedAt = 0;
   bool _pilotStatusArmed = false;
   char _pilotStatusReply[150]{};
-public:
 #endif
+public:
   bool advert();
   void enterCLIRescue();
 

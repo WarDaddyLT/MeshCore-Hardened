@@ -373,14 +373,22 @@ protected:
   mesh::DispatcherAction onRecvPacket(mesh::Packet* pkt) override;
 #ifdef MESHCORE_PUBLIC_PILOT
   mesh::authenticated_public::Session _pilotSession;
+  mesh::authenticated_public::Session _pilotDeliverySession;
   mesh::Identity _pilotPeer, _pilotAuthor, _pilotIngress;
+  mesh::Identity _pilotDelivery;
   uint8_t _pilotScope[mesh::authenticated_public::ScopeSize]{};
   bool _pilotPeerSet = false, _pilotAuthorSet = false;
+  bool _pilotDeliverySet = false;
   uint32_t _pilotReference = 0, _pilotLast = 0, _pilotEpoch = 0, _pilotToken = 0;
   unsigned long _pilotIngressCount = 0, _pilotHandoffCount = 0, _pilotQueued = 0;
   unsigned long _pilotPeerPolicyDrops = 0;
+  unsigned long _pilotDeliveryQueued = 0;
   receive_work::Budget _pilotReceive{1500, 4};
   bool pilotPeerAllowed() const;
+  bool pilotDeliveryAllowed() const;
+  bool connectPilot(mesh::authenticated_public::Session& session, const mesh::Identity& peer);
+  void receivePilotSetup(mesh::authenticated_public::Session& session, const mesh::Identity& peer,
+                         const uint8_t* frame, size_t length);
   bool pilotToken(uint8_t* token);
   bool queuePilot(const uint8_t* frame, size_t length, bool forwarding);
   bool pilotCommand(const char* command, char* reply);
