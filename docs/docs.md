@@ -1,6 +1,6 @@
 # Build the docs locally
 
-The [documentation index](index.md) links all project and protocol references. Run the commands below from the repository root.
+The [documentation index](readme.md) links all project and protocol references. Run the commands below from the repository root.
 
 ## Building and viewing Docs
 
