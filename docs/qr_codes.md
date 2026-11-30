@@ -1,6 +1,6 @@
 # QR Codes
 
-This document provides an overview of QR Code formats that can be used for sharing MeshCore channels and contacts. The formats described below are supported by the MeshCore mobile app.
+These are baseline MeshCore mobile-app URI formats for sharing channels and contacts. A channel URI exposes the channel secret to anyone who can scan it. A stock contact import adds contact information. Administrator approval and pilot peer or author enrollment are separate operations. [Hardened administration](hardened-repeater-cli.md#administrator-enrollment)
 
 ## Add Channel
 

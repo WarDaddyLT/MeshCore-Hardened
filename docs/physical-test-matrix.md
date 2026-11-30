@@ -24,7 +24,7 @@ Apply and read back rules through the authorized CLI on each repeater. Start wit
 | C3 | Authenticated application delivery through the managed path | Pilot sender → R1 → R2 → pilot receiver | Receiver verifies the original author and displays one message | Same within local limits | Same with the required local client and peer allows |
 | C4 | Stock private group text | ACTOR → R1 and R2, observed separately | Eligible text forwards within filters and budgets | Unattributable transit is dropped | Unattributable transit is dropped |
 
-C2 covers the management return path. C3 requires a pilot-capable receiving endpoint and proof of both repeater hops.
+C2 covers the management return path. C3 requires a pilot-capable receiving endpoint and proof of both repeater hops. The OLED runs stock firmware for stock-client cases and switches to a dedicated pilot build for C3, then returns to stock.
 
 ## Bad actor client and repeater
 
@@ -35,7 +35,7 @@ C2 covers the management return path. C3 requires a pilot-capable receiving endp
 | C7 | Replacement key after a ban | E-ink with a separate bench credential → R1 | Key follows Normal admission and budgets | Unapproved key is refused. An eligible approved new key starts at zero allowance and progresses linearly over 72 hours | Key is refused until explicitly allowlisted |
 | C8 | Unauthorized management and login-based enrollment policy | ACTOR ↔ R1, then ACTOR ↔ R2 | Unauthorized read is refused. Configured stock admin login remains available with valid credentials | Unauthorized read is refused. Disabled password enrollment cannot add a key. Existing approved admin retains access | Same as Protected with enrollment disabled |
 
-For C6, use a verifiably attributable stock packet for the stock case and a temporary pilot credential for signed group-text revocation. Record C7 at first observation and at 24, 48, and 72 hours. Check that reboot grants no extra allowance. Keep accelerated-clock evidence separate from elapsed-time evidence.
+For C6, use a verifiably attributable stock packet for the stock case and a temporary pilot credential for signed group-text revocation. For Alpha, verify first observation, strict-mode refusal, zero initial forwarding allowance, and persistence across reboot on hardware. Verify the 24-, 48-, and 72-hour allowances in native tests. Physical elapsed-time samples are optional and recorded separately.
 
 ## Repeater and repeater
 
@@ -64,26 +64,4 @@ This bench has one managed repeater path. During R5–R7, verify that ADMIN can 
 - **Continued service.** Record legitimate delivery and latency before, during, and after the bounded test traffic. Set the delivery and latency thresholds before running the case.
 - **Reproducibility.** Record run ID, exact image hashes and source revision, pinned roles, radio settings, mode and rule revision, RX/TX/drop evidence, and cleanup. Record **PASS**, **FAIL**, or **SKIP** with a reason. Exact release images must pass the four-device Alpha acceptance cases before release.
 
-Use the [bench runner and report guide](scripts/hil/README.md). The existing `public-pilot` suite covers the forward proof of concept. This matrix also defines cases that still need implementation or physical evidence.
-
-## Recorded physical results
-
-| Case | Evidence status |
-| --- | --- |
-| C1, R1, and R2 in all three modes | **PASS** on repeater firmware `ade0541`. Six runs verified both directions with matching author counters, one handoff at the target, zero direct target admissions, and restored starting policy. |
-| C2 in all three modes | **PASS** on repeaters `cd9c629` with e-ink pilot `09617c0`. Both repeaters returned authorized status over LoRa matching USB in all three modes. The runner cleared its temporary capture and restored both modes and ACL permissions. |
-| C3 in all three modes | **PASS** on the isolated four-device bench with R1 `0879386`, R2 and OLED `cc0bfd4`, and the e-ink sender `09617c0`. Each run recorded both managed handoffs and exactly one authenticated OLED application message with matching text. Run IDs in Normal, Protected, and Locked were `88ca56205f114e0496bb3383b57e0843`, `086b98dc4ecd4f169beb4ffbe89c068a`, and `cc07d756eee941c5b2e3e0ce40b32bbc`. Temporary policy was restored. |
-| C4 in all three modes | **PASS** on repeater firmware `ade0541`. Run `058da1808b7e4b6e97c253269cf43115` verified both repeaters forwarded in Normal, held stock group text in Protected and Locked, and resumed after Normal was restored. |
-| C5 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters heard the two bounded stock messages. The signed pilot controls arrived before, during, and after that traffic within the 45-second deadline. Stock forwarding followed the selected mode. |
-| C6 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters refused the denied stock client's direct advert while the approved pilot client still forwarded. Separately, the target stopped admitting signed group handoffs after committing an author deny that took precedence over the existing allow. Temporary rules and modes were restored. |
-| C8 in all three modes | **PASS** on both repeaters `0879386`, with e-ink pilot `09617c0` and the official stock OLED companion `81dbae5`. Run `1e92acc27b684bddb2f47fd8621b90c1` verified six approved-admin replies, six refused unauthorized reads, and password enrollment in Normal only on both repeaters. Starting modes and ACLs were restored. Both temporary passwords were disabled. |
-| R4 in all three modes | **PASS** on repeater firmware `cd9c629`. Both repeaters retained their identities and saved policy, then completed a fresh authenticated handoff after reboot. |
-| R3 with a Normal origin and Protected or Locked target | **PASS** on repeater firmware `cd9c629`. The target received the first directed frame while the author was unlisted and did not admit it. Adding a local author allow admitted the next independently signed handoff without changing the origin's mode. |
-| R5 in all three modes | **PASS** on repeater firmware `cd9c629`. The RAK refused setup from the ThinkNode without its local pilot peer binding. Each case restored the binding and then verified a trusted handoff. |
-| R6 and R8 in all three modes | **PASS** on repeater firmware `cd9c629`. After the RAK committed the ThinkNode deny, the ThinkNode queued a fresh handoff and the RAK refused it without advancing its accepted counter. After removing the temporary rule, a fresh trusted session and handoff passed. |
-| R7 in all three modes | **PASS** on repeater firmware `cd9c629`. After reboot, the RAK read back the existing ThinkNode deny and refused a fresh directed handoff in each mode. A trusted handoff passed after cleanup. |
-| Exact two-hop stock comparison | **SKIP.** The nearby receiving client heard the probe directly with zero hops. |
-| C7 | See its test branch for the initial observation and reboot evidence. |
-| Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
-
-The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](docs/implementation-plan.md) records the earlier candidate mode results and image hashes.
+Use the [hardware runner and report guide](https://github.com/WarDaddyLT/MeshCore-Hardened/tree/main/scripts/hil) to run the cases. See the [Alpha test report](alpha-test-report.md) for observed results and evidence.

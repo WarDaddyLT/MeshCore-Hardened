@@ -1,6 +1,6 @@
-# Local Documentation
+# Build the docs locally
 
-This document explains how to build and view the MeshCore documentation locally.
+The [documentation index](index.md) links all project and protocol references. Run the commands below from the repository root.
 
 ## Building and viewing Docs
 
@@ -10,4 +10,4 @@ pip install mkdocs-material
 ```
 
 - `mkdocs serve` - Start the live-reloading docs server.
-- `mkdocs build` - Build the documentation site.
+- `mkdocs build --strict` - Build the site and fail on documentation warnings.

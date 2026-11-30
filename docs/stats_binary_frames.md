@@ -1,6 +1,6 @@
 # Stats Binary Frame Structures
 
-Binary frame structures for companion radio stats commands. All multi-byte integers use little-endian byte order.
+These are stock companion response frames for USB or BLE clients. The repeater CLI uses separate text or JSON commands. Use [Hardened diagnostics](hardened-repeater-cli.md#receive-work-and-diagnostics) for forwarding decisions. All multi-byte integers use little-endian byte order.
 
 ## Command Codes
 
@@ -111,8 +111,7 @@ struct StatsRadio {
 ### Notes
 
 - Counters are cumulative from boot and may wrap.
-- `recv = flood_rx + direct_rx`
-- `sent = flood_tx + direct_tx`
+- `recv` and `sent` are radio-driver counters. The flood and direct counters come from the dispatcher. Read them independently when checking forwarding or rejected traffic.
 - Clients should accept frame length ≥ 26; if length ≥ 30, parse `recv_errors` at offset 26.
 
 ### Example Structure (C/C++)

@@ -15,7 +15,7 @@ Inside each [MeshCore Packet](./packet_format.md) is a payload, identified by th
 * Control data packet
 * Custom packet (raw bytes, custom encryption).
 
-This document defines the structure of each of these payload types.
+This document defines the stock version-one payloads. The dedicated pilot wraps a legacy group body in a separate [authenticated frame](authenticated-public-wire-format.md).
 
 NOTE: all 16 and 32-bit integer fields are Little Endian.
 
@@ -63,7 +63,7 @@ An acknowledgement that a message was received. Note that for returned path mess
 
 | Field    | Size (bytes) | Description                                                |
 |----------|--------------|------------------------------------------------------------|
-| checksum | 4            | CRC checksum of message timestamp, text, and sender pubkey |
+| checksum | 4            | First four bytes of SHA-256 over the timestamp, flags, message text, and sender public key for an ordinary text ACK |
 
 
 ## Returned path, request, response, and plain text message
@@ -83,8 +83,8 @@ Returned path messages provide a description of the route a packet took from the
 
 | Field       | Size (bytes) | Description                                                                                                          |
 |-------------|--------------|----------------------------------------------------------------------------------------------------------------------|
-| path length | 1            | length of next field                                                                                                 |
-| path        | see above    | a list of node hashes (one byte each)                                                                                |
+| path descriptor | 1        | Encodes hash width and hop count using the stock path descriptor. |
+| path        | variable     | `hop_count × hash_width` bytes. Hash entries can be one, two, or three bytes. |
 | extra type  | 1            | extra, bundled payload type, eg., acknowledgement or response. Same values as in [Packet Format](./packet_format.md) |
 | extra       | rest of data | extra, bundled payload content, follows same format as main content defined by this document                         |
 
@@ -288,7 +288,7 @@ The data contained in the ciphertext uses the format below:
 
 | Field     | Size (bytes)    | Description                                              |
 |-----------|-----------------|----------------------------------------------------------|
-| data type | 2               | Identifier for type of data. (See number_allocations.md) |
+| data type | 2               | Identifier for type of data. See the [number allocations](number_allocations.md). |
 | data len  | 1               | byte length of data                                      |
 | data      | rest of payload | (depends on data type)                                   |
 

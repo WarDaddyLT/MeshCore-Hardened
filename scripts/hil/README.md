@@ -1,6 +1,6 @@
 # Four-device actor bench
 
-Use the [physical LoRa test matrix](../../TESTS.MD) for First Alpha scenarios, expected outcomes, and recorded physical results.
+Use the [physical LoRa test matrix](../../docs/physical-test-matrix.md) for First Alpha scenarios and expected outcomes. The [Alpha test report](../../docs/alpha-test-report.md) records completed and outstanding runs.
 
 The actor scenario checks whether two Hardened repeaters drop a banned device's signed advert while continuing to forward an ordinary, non-banned companion's advert. It uses the standard MeshCore Companion protocol on ADMIN and stock MeshCore USB Companion firmware on ACTOR. The run transmits five ordinary adverts and uses the repeaters' USB consoles to apply and remove two temporary local denies.
 

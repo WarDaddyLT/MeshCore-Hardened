@@ -1,6 +1,6 @@
 # MeshCore KISS Modem Protocol
 
-Standard KISS TNC firmware for MeshCore LoRa radios. Compatible with any KISS client (Direwolf, APRSdroid, YAAC, etc.) for sending and receiving raw packets. MeshCore-specific extensions (cryptography, radio configuration, telemetry) are available through the standard SetHardware (0x06) command.
+The separate `kiss_modem` firmware exposes raw LoRa frames using standard KISS framing. MeshCore-specific radio configuration, cryptography, and telemetry use SetHardware (`0x06`). Install a board’s modem target for this interface. The [Hardened repeater CLI](hardened-repeater-cli.md) is a separate interface.
 
 ## Serial Configuration
 

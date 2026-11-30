@@ -1,6 +1,6 @@
 # CLI Commands
 
-This document provides an overview of CLI commands that can be sent to MeshCore Repeaters, Room Servers and Sensors.
+This is the imported MeshCore command reference for repeaters, room servers, and sensors. Build options determine which commands are available. For MeshCore Hardened, start with the [Hardened CLI](hardened-repeater-cli.md) and [enforced settings](repeater_filter_cli.md). On Hardened repeaters, those pages take precedence for enrollment, filters, path hashes, loop detection, multi-ACKs, and advert intervals.
 
 ## Navigation
 
@@ -642,9 +642,9 @@ MeshCore Hardened repeaters use volatile counters through `rules work` and `rule
 - `set multi.acks <state>`
 
 **Parameters:**
-- `state`: `0` (disable) or `1` (enable)
+- `state`: `0` (disable) or `1` (enable) on baseline firmware. Hardened repeaters require `1`.
 
-**Default:** `0`
+**Baseline default:** `0`
 
 ---
 
@@ -654,7 +654,7 @@ MeshCore Hardened repeaters use volatile counters through `rules work` and `rule
 - `set flood.advert.interval <hours>`
 
 **Parameters:**
-- `hours`: Interval in hours (3-168)
+- `hours`: Baseline interval in hours (3–168). Hardened repeaters accept `0` or `47`–`168`.
 
 **Default:** `47` (Repeater, Room Server) - `0`, disabled (Sensor)
 
