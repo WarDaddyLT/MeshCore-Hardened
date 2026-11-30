@@ -18,6 +18,7 @@ Commands:
   build-matching-firmwares <build-match-spec>: Build all firmwares for build targets containing the string given for <build-match-spec>.
   build-companion-firmwares: Build all companion firmwares for all build targets.
   build-repeater-firmwares --version <version> [--target <target>]: Package SaveMeshcore's repeater targets.
+  build-firmware-assets --profile <repeater|pilot> --version <version> [--target <target>]: Package selected firmware assets.
   check-repeater-firmwares [--target <target>]: Compile repeater targets and report every result.
   get-repeater-firmwares-to-build: List the repeater targets without building.
   build-room-server-firmwares: Build all chat room server firmwares for all build targets.
@@ -74,7 +75,7 @@ case ${1:-} in
     global_usage
     exit 0
     ;;
-  build-repeater-firmwares)
+  build-repeater-firmwares|build-firmware-assets)
     shift
     exec python3 "$SCRIPT_DIR/scripts/build_repeaters.py" "$@"
     ;;
