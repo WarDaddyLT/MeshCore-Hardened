@@ -6,6 +6,17 @@
 
 Source `98a34f47246cbe7410c1a4634d3a32cf20e7dffc` from the probation integration branch [#121](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/121). The isolated fixture used 869.618 MHz, 62.5 kHz, SF8, CR 4/8, two-byte paths, and the private bench channel. Preflight confirmed four pinned USB devices. All 88 PlatformIO native tests and 37 hardware-runner unit tests passed.
 
+*The integrated run and earlier task builds cover different sets of evidence.*
+
+```mermaid
+flowchart TD
+  accTitle: The integrated run and earlier task builds cover different sets of evidence
+  A["Integrated candidate<br/>Four devices confirmed"] --> B["Host checks<br/>88 native and 37 runner unit tests passed"]
+  A --> C["LoRa run<br/>C1, R1, and R2 passed in all three modes"]
+  A --> D["R3 interrupted in Protected<br/>Cleanup confirmed"]
+  A --> E["Remaining integrated cases<br/>Not run"]
+```
+
 | Role | Application | SHA-256 |
 | --- | --- | --- |
 | R1 | RAK 1W pilot DFU ZIP | `26aa50e4113208a41dfe04970658ff0e2f2dde884a5284abb7862a07ac4a5ed0` |
@@ -24,6 +35,17 @@ Source `98a34f47246cbe7410c1a4634d3a32cf20e7dffc` from the probation integration
 The forward and reverse tests recorded distinct client ingress and authenticated repeater handoff. The interrupted R3 report records peer setup, restoration of R2's starting mode, and both pilot sessions stopped. The runner returns `FAIL` for an interrupted run. R3 has no candidate policy verdict. C2–C8 and R4–R8 were **NOT RUN** on this candidate. C7 exercises all relevant modes as one physical run.
 
 ## Earlier task-build evidence
+
+*The report separates earlier coverage from the routed comparison that was skipped.*
+
+```mermaid
+flowchart LR
+  accTitle: The report separates earlier coverage from the routed comparison that was skipped
+  A["Earlier task builds"] --> B["Passing coverage across the 16-case matrix"]
+  A --> C["Quiet stock two-hop comparison"]
+  C --> D["Receiver heard the client directly"]
+  D --> E["Two-hop comparison skipped"]
+```
 
 | Case | Evidence status |
 | --- | --- |

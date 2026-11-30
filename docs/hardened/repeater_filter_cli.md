@@ -11,6 +11,18 @@ At every boot, out-of-policy values are repaired and saved before the radio and
 advert timers start. CLI values outside these limits are rejected without
 changing anything.
 
+*Saved settings are repaired before the radio starts.*
+
+```mermaid
+flowchart LR
+  accTitle: Saved settings are repaired before the radio starts
+  A["Open saved settings"] --> B{"Inside supported range?"}
+  B -->|Yes| K["Keep value"]
+  B -->|No| R["Repair and save"]
+  K --> S["Start radio and advert timers"]
+  R --> S
+```
+
 | Setting | Allowed | Default | Boot repair |
 | --- | --- | --- | --- |
 | `path.hash.mode` | `1` (2-byte) or `2` (3-byte) | `1` | `0` (1-byte) becomes `1`; `2` is kept |
@@ -27,6 +39,19 @@ These settings keep their upstream meaning:
 - `loop.detect` thresholds are described in the upstream reference.
 
 ## Packet filters
+
+*A packet may still face other forwarding checks after these three filters.*
+
+```mermaid
+flowchart TD
+  accTitle: A packet may still face other forwarding checks after these three filters
+  A["Forwarding candidate"] --> F{"Does an enabled filter match?"}
+  T["1-byte filter<br/>Already-hopped 1-byte flood"] -.-> F
+  U["Data filter<br/>Blocked payload type"] -.-> F
+  W["Public filter<br/>Group type, hash, and MAC"] -.-> F
+  F -->|No| E["Continue policy checks"]
+  F -->|Yes| X["Drop"]
+```
 
 #### View all repeater filters
 **Usage:**

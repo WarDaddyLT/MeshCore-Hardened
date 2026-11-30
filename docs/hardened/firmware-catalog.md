@@ -2,6 +2,22 @@
 
 The standard firmware suite covers every PlatformIO target configured for these four roles. Pick the exact board and role. Some hardware variants expose a subset of roles. The four-device bench validates a narrower set of hardware and workflows, with results listed separately.
 
+*Choose the firmware role first, then match the exact board and hardware variant.*
+
+```mermaid
+flowchart TD
+  accTitle: Choose the firmware role first, then match the exact board and hardware variant
+  S{"What will the radio do?"}
+  S --> R["Forward traffic<br/>155 repeater targets"]
+  S --> B["Pair with a BLE app<br/>96 Bluetooth companion targets"]
+  S --> U["Connect to a wired host<br/>90 USB companion targets"]
+  S --> V["Host a room<br/>89 room server targets"]
+  R --> E["Match the exact board and variant"]
+  B --> E
+  U --> E
+  V --> E
+```
+
 | Role | Environment role marker | Configured targets | Build profile |
 | --- | --- | ---: | --- |
 | Repeater | `_repeater` | 155 | `repeater` |

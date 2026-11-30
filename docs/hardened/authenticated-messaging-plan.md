@@ -34,6 +34,17 @@ The first-hop path idea supplies frame capacity for an explicitly versioned auth
 
 The pilot carries Public group text through directed links between standalone devices. The operator provisions the same pilot scope and the relevant full author and peer keys on each verifier. This scope identifies the allowed traffic for the pilot and needs no routing-region changes, subnet membership, or policy distribution service.
 
+*The receiving role determines which proofs must be available.*
+
+```mermaid
+flowchart TD
+  accTitle: The receiving role determines which proofs must be available
+  F{"Frame presented to receiver"} -->|Client ingress| I["Author proof and designated ingress"]
+  F -->|Directed repeater handoff| R["Immediate peer proof and original author proof"]
+  F -->|Final pilot delivery| C["Final link proof, author proof, and receiver freshness"]
+  F -->|Ordinary stock frame| S["Version-one parser and mode-specific legacy policy"]
+```
+
 | Receiver and input | Evidence required to process it | Result |
 | --- | --- | --- |
 | Designated ingress repeater receiving a pilot client frame | The author signature verifies against a locally enrolled full key. The signed scope, channel, purpose, freshness, and designated ingress match local policy. | Apply the client decision and forwarding budget. Retain the signed message and author proof. Add a directed handoff only for an eligible next neighbour. |
@@ -51,6 +62,20 @@ The pilot carries Public group text through directed links between standalone de
 - **No downgrade inside a managed route.** A pilot frame that fails any check ends at that receiver. Forwarding cannot rewrite it as ordinary Public text. Stock Normal continues to handle genuine legacy traffic under legacy rules. Export to a stock Public frame, independently verifiable repeater broadcast, and protected direct client-to-client messaging are outside the First Alpha pilot.
 
 ### Receive and forwarding order
+
+*The receive contract checks shape and link eligibility before author verification.*
+
+```mermaid
+flowchart TD
+  accTitle: The receive contract checks shape and link eligibility before author verification
+  A["Check frame and scope"] --> B{"Stage"}
+  B -->|Client ingress| C["Check designated ingress"]
+  B -->|Directed handoff| D["Check current peer grant and link proof"]
+  C --> E["Verify original author and apply local policy"]
+  D --> E
+  E --> F["Check and reserve freshness"]
+  F --> G["Deliver or wrap for an eligible next hop"]
+```
 
 1. Check the radio-frame size, version, stage, route encoding, destination, and configured pilot scope. Bound key and session lookup and apply fixed receive-work limits.
 2. For a directed handoff, check the current peer grant and verify the link proof before scheduling author signature verification. For a client-stage frame, check that this repeater is the designated ingress before scheduling the bounded author check.
@@ -89,6 +114,16 @@ The lab pilot has one temporary author binding. The durable design target is **3
 The [enrollment and replay page](authenticated-public-enrollment.md) records current behavior and the proposed durable counter blocks, recovery, and verification inputs.
 
 ## Implementation sequence
+
+*The pilot is one milestone in the broader authenticated messaging plan.*
+
+```mermaid
+flowchart LR
+  accTitle: The pilot is one milestone in the broader authenticated messaging plan
+  R["Define security and resource requirements"] --> P["Build the First Alpha group-text pilot"]
+  P --> T["Verify eligible delivery and revocation"]
+  T --> X["Post-Alpha<br/>Extend authenticated messaging and review rollout"]
+```
 
 ### 1. Establish the security and resource requirements
 

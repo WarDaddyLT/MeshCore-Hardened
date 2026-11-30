@@ -2,6 +2,17 @@
 
 Start with the project goals and repeater CLI. The Alpha test report records the hardware evidence and remaining validation.
 
+*Choose a reading path based on the work you need to do.*
+
+```mermaid
+flowchart TD
+  accTitle: Choose a reading path based on the work you need to do
+  S{"What are you working on?"} --> O["Operating a node<br/>Catalog, operator guide, and CLI"]
+  S --> D["Understanding the design<br/>Goals, provenance, and implementation"]
+  S --> P["Reviewing pilot authentication<br/>Trust, enrollment, and wire layout"]
+  S --> T["Checking release readiness<br/>Matrix, evidence, and notes"]
+```
+
 ## Project and validation
 
 | Document | What it covers |

@@ -2,6 +2,17 @@
 
 MeshCore Hardened began with a source snapshot of [SaveMeshcore](https://github.com/aigarslv/SaveMeshcore), which adds repeater filters to [MeshCore](https://github.com/meshcore-dev/MeshCore).
 
+*The pinned snapshot is the comparison point for subsequent Hardened changes.*
+
+```mermaid
+flowchart LR
+  accTitle: The pinned snapshot is the comparison point for subsequent Hardened changes
+  A["MeshCore upstream"] --> B["SaveMeshcore repeater filters"]
+  B --> C["Pinned source archive and SHA-256"]
+  C --> D["Independent Hardened repository"]
+  D --> E["Hardened builds and RF evidence"]
+```
+
 - Source revision: [`b9b71db0d949682f59540fa979d15cee83be7fc8`](https://github.com/aigarslv/SaveMeshcore/commit/b9b71db0d949682f59540fa979d15cee83be7fc8), selected from the SaveMeshcore `main` branch.
 - [Source archive](https://codeload.github.com/aigarslv/SaveMeshcore/tar.gz/b9b71db0d949682f59540fa979d15cee83be7fc8) SHA-256: `5e275d988f993a24e9a7da47f3fd75350e97c165c1437157fbaa3e708262dd25`.
 - Project repository: [WarDaddyLT/MeshCore-Hardened](https://github.com/WarDaddyLT/MeshCore-Hardened).
