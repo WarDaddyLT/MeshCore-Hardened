@@ -1,6 +1,6 @@
 # What MeshCore Hardened changes
 
-MeshCore Hardened starts with the [pinned SaveMeshcore snapshot](source-baseline.md) and builds on the stock MeshCore repeater. This inventory covers the firmware and operator-visible differences, including experimental capabilities. The [docs index](readme.md) links their configuration and verification guides.
+MeshCore Hardened starts with the [pinned SaveMeshcore snapshot](source-baseline.md) and builds on the stock MeshCore repeater. This inventory covers the firmware and operator-visible differences, including experimental capabilities. The [operator guide](operator-guide.md) provides setup, exact commands, and verification examples for each feature.
 
 ## Stock MeshCore foundation
 

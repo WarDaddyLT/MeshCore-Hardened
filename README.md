@@ -6,7 +6,7 @@
 
 **Keep legitimate messages moving through the repeaters you manage.** MeshCore Hardened adds practical controls for spam, floods, and misconfigured devices on LoRa meshes. Operators can filter traffic, restrict verified clients and peers, and check what a repeater actually forwarded or dropped. Stock MeshCore companions and apps continue to use ordinary messaging in **Normal** mode.
 
-[Get started](#get-started) · [Features and commands](#features-and-commands) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
+[Firmware catalog](docs/firmware-catalog.md) · [Get started](#get-started) · [Operator guide](docs/operator-guide.md) · [Features and commands](#features-and-commands) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
 
 ## What you get
 
@@ -16,12 +16,18 @@
 | **SaveMeshcore** | Persistent filters for already-forwarded 1-byte floods, data and custom payloads, and stock Public group traffic. Repeater safety limits cover path hash width, multi-ACKs, loop detection, and advert intervals. |
 | **Hardened** | Client and repeater allow and deny rules, Normal/Protected/Locked modes, probation and temporary enrollment freezes, packet and airtime limits, verified neighbour notices, administrator controls, and policy recovery. |
 
-The [complete feature and protocol inventory](docs/meshcore-differences.md) covers additions and behavior changes relative to stock MeshCore, including optional and post-Alpha features.
+The [feature and protocol inventory](docs/meshcore-differences.md) lists additions and behavior changes relative to stock MeshCore. The [operator guide](docs/operator-guide.md) covers how to configure, verify, and undo each feature, including optional and post-Alpha features.
+
+## Firmware downloads
+
+**The full release suite covers 354 configured targets** across repeater, Bluetooth companion, USB companion, and room-server firmware. Pick the exact board and role from the [firmware catalog](docs/firmware-catalog.md). The RAK 1W and ThinkNode M5 are the two physical bench repeaters and the nightly development defaults. All configured release roles are available for on-demand builds.
+
+[Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) · [On-demand and nightly builds](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) · [Image formats and release guide](RELEASE.md)
 
 ## Get started
 
-1. **Pick the exact board.** The RAK 1W uses `RAK_3401_repeater`. The ThinkNode M5 uses `ThinkNode_M5_Repeater`. The RAK4631 has a separate target.
-2. **Get the firmware.** Download a matching file from [Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) or a development package from [GitHub Actions](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml). The RAK 1W and ThinkNode M5 build nightly from `main`. Other boards and lab pilot targets are available on demand. Check `SHA256SUMS.txt` before flashing.
+1. **Pick your board and role.** Flash the repeater target for a routing node. Use the Bluetooth or USB companion target for the matching app connection. A standalone room needs the room-server target.
+2. **Download the matching build** and check its SHA-256 against `SHA256SUMS.txt`.
 3. **Back up and flash.** Use the board’s application update procedure to preserve identity and settings. Supported nRF52 bootloaders use UF2 or a serial DFU ZIP. ThinkNode M5 uses an application BIN for an existing compatible layout or a merged BIN for initial installation. [Firmware formats, local builds, and release guide](RELEASE.md)
 4. **Check and configure over USB.** Open the serial console at **115200 baud** with a carriage return line ending. Use the commands below to confirm the firmware, radio settings, filters, and operating mode. Match the network’s radio settings, then use Normal for initial checkout. [Repeater setup and recovery](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
 
@@ -31,6 +37,8 @@ get radio
 filter
 rules status
 ```
+
+For a companion, pair the Bluetooth or USB image with the appropriate app or host, match the repeater’s radio settings, and import contacts or channels. For example, use `advert.zerohop` on the repeater to introduce it to a nearby companion, then check the imported key against `get public.key`. The [operator guide](docs/operator-guide.md) walks through repeater, client, and room setup and gives a working example for each feature.
 
 ## Features and commands
 

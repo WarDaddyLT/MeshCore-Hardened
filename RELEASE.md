@@ -1,4 +1,4 @@
-# Release repeater firmware
+# Build and release MeshCore firmware
 
 ## First Alpha candidate
 
@@ -22,14 +22,14 @@ Use the standalone `--suite actor` report from the isolated bench. The output co
 
 ## Downloadable development and nightly builds
 
-Open [Build flashable firmware assets](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) in GitHub Actions. Every night at 02:23 UTC, the workflow builds `RAK_3401_repeater` and `ThinkNode_M5_Repeater` from the current `main` commit. Use **Run workflow** for other targets or a different version label. Select the **repeater** profile for standard Hardened firmware. Enter one or more space-separated PlatformIO targets to override its default pair. Select **pilot** for the dedicated RAK 1W, ThinkNode M5, Wio e-ink, and Wio OLED pilot images. The pilot is for the isolated bench.
+Open [Build flashable firmware assets](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) in GitHub Actions. Every night at 02:23 UTC, the workflow builds `RAK_3401_repeater` and `ThinkNode_M5_Repeater` from the current `main` commit. Use **Run workflow** for other targets or a different version label. Select the **repeater** profile for standard Hardened firmware. Enter one or more space-separated PlatformIO targets to override its default pair. Select **companion-ble**, **companion-usb**, or **room-server** for those firmware roles, and enter the exact target. A blank target uses the RAK 1W example in those profiles. Select **pilot** for the dedicated RAK 1W, ThinkNode M5, Wio e-ink, and Wio OLED pilot images. The pilot is for the isolated bench.
 
 Download the ZIP under **Artifacts** on the successful run, then extract it. The ZIP is a download container. For serial DFU use the board-specific `.zip` inside it. Verify the extracted firmware with `shasum -a 256 -c SHA256SUMS.txt` or `sha256sum -c SHA256SUMS.txt`. The run summary lists the full source commit, profile, and checksums. Artifacts expire after seven days. Save the exact files locally when starting validation so they remain available for the release gate.
 
 The same packager is available locally:
 
 ```sh
-bash build.sh build-firmware-assets --profile repeater --list
+bash build.sh build-firmware-assets --profile suite --list
 bash build.sh build-firmware-assets --profile repeater --version v1.18.0-hardened-dev \
   --target RAK_3401_repeater --target ThinkNode_M5_Repeater --output out/board-assets
 bash build.sh build-firmware-assets --profile pilot --version v1.18.0-hardened-dev \
@@ -42,13 +42,13 @@ An omitted `--target` in the local command builds every environment in the selec
 
 Complete the physical and native gates in [MSHCHRD-29](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) before creating an Alpha tag or draft. Download the exact files whose hashes appear in the acceptance reports. Use the distinct Alpha tag `alpha-vX.Y.Z` so the standard full-matrix workflow does not rebuild them. Upload the verified binaries, their checksums, applicable notices, and release notes to the draft under that tag. Keep standard repeater and lab pilot files identifiable by their environment names. If publishing a selection from a larger package, generate `SHA256SUMS.txt` for that selection and verify each selected digest against the tested evidence first.
 
-## Standard full-matrix GitHub release
+## Full-suite GitHub release
 
-Push a release tag such as `repeater-v1.18.0-hardened` or `repeater-v1.18.0-hardened.1` from a commit that contains the release workflow. For an existing tag, run **MeshCore Hardened repeater release** from the Actions tab and enter the tag.
+After release acceptance and authorization, use a tag such as `firmware-v1.18.0-hardened` to build the full standard suite. For an existing tag, run **MeshCore firmware suite release** from the Actions tab and enter the tag. The legacy `repeater-vX.Y.Z-hardened` tag remains available for a repeater-only bundle.
 
-GitHub Actions builds the repeater matrix from that tagged commit. After all jobs succeed, it verifies the artifacts and uploads them with `SHA256SUMS.txt` to a **draft GitHub release**. Review the draft and publish it from the Releases tab.
+The full suite currently covers **354 configured targets** across repeater, Bluetooth companion, USB companion, and room-server firmware. The workflow uses the exact PlatformIO environments listed in the [firmware catalog](docs/firmware-catalog.md). It groups targets into batches to fit GitHub's job matrix. After every job completes, it verifies each target's artifact checksums and uploads the combined files with `SHA256SUMS.txt` to the draft for review. The pilot uses a separate build profile and its own validation evidence.
 
-The full build uses the SaveMeshcore release selector. It selects PlatformIO environments whose names end in `_repeater`, ignoring case. The imported configuration matches all 97 targets published in [SaveMeshcore v1.18.0-savemesh.1](https://github.com/aigarslv/SaveMeshcore/releases/tag/repeater-v1.18.0-savemesh.1).
+The published catalog describes which firmware can be built for each board and role. Review the physical test report for the devices and combinations exercised on hardware. The First Alpha exact-image acceptance gate still applies before creating an Alpha tag or draft. [Physical evidence](docs/alpha-test-report.md)
 
 ## Local tooling
 

@@ -1,4 +1,4 @@
-"""Build flashable packages for the repeater and authenticated Public pilot profiles."""
+"""Build flashable packages for standard MeshCore roles and the authenticated Public pilot."""
 
 import argparse
 from datetime import datetime, timezone
@@ -14,6 +14,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ["bash", str(ROOT / "build.sh")]
 CHECKSUMS = "SHA256SUMS.txt"
+STANDARD_SUFFIXES = {
+    "repeater": "_repeater",
+    "companion-ble": "_companion_radio_ble",
+    "companion-usb": "_companion_radio_usb",
+    "room-server": "_room_server",
+}
 PILOT_TARGETS = (
     "RAK_3401_public_pilot",
     "ThinkNode_M5_public_pilot",
@@ -23,17 +29,20 @@ PILOT_TARGETS = (
 
 
 def firmware_targets(profile):
-    command = "list" if profile == "pilot" else "get-repeater-firmwares-to-build"
-    output = subprocess.check_output([*BUILD, command], cwd=ROOT, text=True)
+    output = subprocess.check_output([*BUILD, "list"], cwd=ROOT, text=True)
     configured = set(output.splitlines())
     if profile == "pilot":
         missing = sorted(set(PILOT_TARGETS) - configured)
         if missing:
             raise ValueError("Missing PlatformIO pilot targets: " + ", ".join(missing))
         return sorted(PILOT_TARGETS)
-    if not configured:
-        raise ValueError("PlatformIO reported no repeater targets")
-    return sorted(configured)
+
+    suffixes = (tuple(STANDARD_SUFFIXES.values()) if profile == "suite"
+                else (STANDARD_SUFFIXES[profile],))
+    targets = sorted(name for name in configured if name.lower().endswith(suffixes))
+    if not targets:
+        raise ValueError(f"PlatformIO reported no targets for the {profile} profile")
+    return targets
 
 
 def sha256(path):
@@ -120,8 +129,8 @@ def build_package(targets, version, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("repeater", "pilot"), default="repeater",
-                        help="select standard Hardened repeaters or the dedicated bench pilot")
+    parser.add_argument("--profile", choices=(*STANDARD_SUFFIXES, "suite", "pilot"), default="repeater",
+                        help="select a standard firmware role, the full release suite, or the bench pilot")
     parser.add_argument("--list", action="store_true", help="list target names and exit")
     parser.add_argument("--check", action="store_true",
                         help="compile each selected target and log pass/fail without packaging")
@@ -151,7 +160,7 @@ def main():
 
         if not args.version or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", args.version):
             parser.error("provide a version such as v1.18.0-hardened using --version or FIRMWARE_VERSION")
-        family = "pilot" if args.profile == "pilot" else "repeaters"
+        family = "repeaters" if args.profile == "repeater" else args.profile
         destination = args.output or ROOT / "out" / family / args.version
         build_package(targets, args.version, destination.absolute())
         return 0
