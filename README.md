@@ -27,8 +27,10 @@ The [feature and protocol inventory](docs/meshcore-differences.md) lists additio
 ## Get started
 
 1. **Download firmware** for your board and role from the [full catalog](docs/firmware-catalog.md). Verify its SHA-256 against `SHA256SUMS.txt`.
-2. **Back up and flash.** Use the board’s application update procedure to preserve identity and settings. Supported nRF52 bootloaders use UF2 or a serial DFU ZIP. ThinkNode M5 uses an application BIN for an existing compatible layout or a merged BIN for initial installation. [Firmware formats, local builds, and release guide](RELEASE.md)
-3. **Configure the repeater over USB.** Open the serial console at **115200 baud** with a carriage return line ending. Use the commands below to confirm the firmware, radio settings, filters, and operating mode. Match the network’s radio settings, then use Normal for initial checkout. [Repeater setup and recovery](docs/hardened-repeater-cli.md#first-alpha-manual-policy)
+2. **Back up and flash.** Use the board’s application update procedure to preserve identity and settings. Supported nRF52 bootloaders use UF2 or a serial DFU ZIP. ESP32 targets typically offer an application BIN for an existing compatible layout and a merged BIN for initial installation. [Firmware formats, local builds, and release guide](RELEASE.md)
+3. **Configure your role.** Follow the setup for a [repeater](docs/operator-guide.md#set-up-a-repeater), [Bluetooth or USB companion](docs/operator-guide.md#set-up-bluetooth-and-usb-companions), or [room server](docs/operator-guide.md#set-up-a-standalone-room-or-inspect-the-experimental-admin-room).
+
+For a repeater quick check, open USB serial at **115200 baud** with a carriage return line ending. Run these read-only commands, match the network’s radio settings, and use Normal for initial checkout.
 
 ```text
 ver
