@@ -1,4 +1,5 @@
 name: Setup Build Environment
+description: Install PlatformIO and configure the firmware build cache.
 runs:
   using: "composite"
   steps:

@@ -22,6 +22,9 @@ jobs:
           sh -n scripts/hil/bench.sh
           python -m unittest discover -s scripts -p 'test_package_alpha_candidate.py'
 
+      - name: Validate release management policies
+        run: python -m unittest discover -s scripts -p 'test_release_management.py'
+
       - name: Run Unit Tests
         run: pio test -e native -e native_kiss_modem -e native_savemesh -e native_savemesh_prefs -e native_hardened -vv
 

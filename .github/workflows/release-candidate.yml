@@ -1,0 +1,140 @@
+name: Build release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Independent release version, including the leading v
+        type: string
+        required: true
+        default: v0.1.0-prealpha.1
+      profile:
+        description: Firmware role, full standard suite, or isolated pilot
+        type: choice
+        options: [repeater, companion-ble, companion-usb, room-server, suite, suite-with-pilot, pilot]
+        default: repeater
+      targets:
+        description: Space-separated PlatformIO environments (blank builds the selected profile)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+      batches: ${{ steps.plan.outputs.batches }}
+      build-date: ${{ steps.plan.outputs.build-date }}
+    steps:
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 scripts/release_management.py validate "$VERSION"
+      - uses: ./.github/actions/setup-build-environment
+      - name: Plan build matrix
+        id: plan
+        env:
+          PROFILE: ${{ inputs.profile }}
+          REQUESTED: ${{ inputs.targets }}
+        run: |
+          set -o pipefail
+          profiles=("$PROFILE")
+          if [[ "$PROFILE" == suite-with-pilot ]]; then profiles=(suite pilot); fi
+          available=$(
+            for profile in "${profiles[@]}"; do
+              bash build.sh build-firmware-assets --profile "$profile" --list || exit 1
+            done | jq -Rsc 'split("\n") | map(select(length > 0))'
+          )
+          targets=$available
+          if [[ -n "$REQUESTED" ]]; then
+            targets=$(jq -cn --arg request "$REQUESTED" '$request / " " | map(select(length > 0))')
+          fi
+          jq -e --argjson available "$available" '
+            length > 0 and length == (unique | length) and all(.[]; . as $t | $available | index($t) != null)
+          ' <<< "$targets" >/dev/null
+          batches=$(jq -c '[range(0; length; 4) as $i | {id: $i, targets: .[$i:$i + 4]}]' <<< "$targets")
+          test "$(jq length <<< "$batches")" -le 256
+          {
+            echo "targets=$(jq -c . <<< "$targets")"
+            echo "batches=$batches"
+            echo "build-date=$(git show -s --format=%cs HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: ${{ fromJSON(needs.plan.outputs.batches) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build-environment
+      - name: Build firmware batch from the dispatch SHA
+        env:
+          VERSION: ${{ inputs.version }}
+          PROFILE: ${{ inputs.profile }}
+          TARGETS: ${{ toJSON(matrix.batch.targets) }}
+          FIRMWARE_BUILD_DATE: ${{ needs.plan.outputs.build-date }}
+        run: |
+          while IFS= read -r target; do
+            profile=$PROFILE
+            if [[ "$PROFILE" == suite-with-pilot ]]; then
+              profile=suite
+              if [[ "$target" == *_public_pilot ]]; then profile=pilot; fi
+            fi
+            bash build.sh build-firmware-assets --profile "$profile" --version "$VERSION" \
+              --target "$target" --output "$RUNNER_TEMP/firmware-batch/repeater-$target"
+          done < <(jq -r '.[]' <<< "$TARGETS")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-batch-${{ matrix.batch.id }}
+          path: ${{ runner.temp }}/firmware-batch/
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+
+  bundle:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-batch-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release-batches
+      - name: Verify files and record build provenance
+        env:
+          VERSION: ${{ inputs.version }}
+          PROFILE: ${{ inputs.profile }}
+          TARGETS: ${{ needs.plan.outputs.targets }}
+        run: |
+          python3 scripts/collect_repeater_release.py --targets "$TARGETS" \
+            --artifacts "$RUNNER_TEMP/release-batches" --output "$RUNNER_TEMP/release-candidate"
+          python3 scripts/release_management.py record "$RUNNER_TEMP/release-candidate" \
+            "$VERSION" "$GITHUB_SHA" "$PROFILE" "$TARGETS"
+          {
+            echo "### Verified release candidate"
+            echo
+            printf -- '- Version: `%s`\n- Source: `%s`\n- Profile: `%s`\n' "$VERSION" "$GITHUB_SHA" "$PROFILE"
+            printf -- '- Build run ID: `%s` (attempt %s)\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            echo "- Use the verified candidate artifact for testing and draft preparation."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-candidate/
+          retention-days: 90
+          if-no-files-found: error

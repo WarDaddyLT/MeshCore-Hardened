@@ -2,11 +2,9 @@
 
 ## First Alpha candidate
 
-On the published GitHub prerelease, choose the individual firmware file under **Assets** for your exact board and role. Verify that file using `FIRMWARE-SHA256SUMS.txt`. Open the build's **Artifacts** section in Actions to download the full suite.
+For the historical [Alpha RC1 release](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/tag/v1.18.0-hardened-alpha-rc1), choose the exact board and role under **Assets** and verify that file using its published `FIRMWARE-SHA256SUMS.txt`.
 
-To build the full candidate in GitHub Actions, open [MeshCore firmware suite release](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/repeater-release.yml), select the source branch, enter `v1.18.0-hardened-alpha-rc1` in `candidate_version`, and leave the release tag blank. The candidate workflow uses the branch's commit at dispatch and requires a matching Markdown file in [release notes](docs/hardened/release-notes/). Download the combined firmware, checksums, release notes, and build record from the successful run's **Artifacts** section. The artifact is retained for 30 days. Build the isolated pilot separately from the same source commit using the `pilot` profile below. Preserve the downloaded images for hardware acceptance.
-
-For Alpha RC1, the maintainer approved the existing physical matrix and results as sufficient for prerelease publication. On the default branch, select `publish_candidate` to build the isolated pilot alongside the full standard suite. GitHub Actions verifies and attaches each firmware image, its checksum manifest, and the license notices before publishing. The release page includes the release notes, source revision, and workflow run. This approval applies only to RC1. [Release evidence and approval](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29)
+Build new candidates with **Build release candidate** on `main` using the next [independent Hardened version](docs/release/VERSIONING.md). Use the stable, repeatable [release procedure](docs/release/RELEASE_MANAGEMENT.md) and its [checklist](docs/release/RELEASE_CHECKLIST.md) after testing the exact artifact. The historical RC1 approval applies only to RC1.
 
 The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) records the required physical validation. Before creating a GitHub Alpha release, record the firmware Git commit and SHA-256 of both installed repeater images in the local bench configuration, complete the four-device validation, and link the passing evidence from the issue.
 
@@ -36,25 +34,19 @@ The same packager is available locally:
 
 ```sh
 bash build.sh build-firmware-assets --profile suite --list
-bash build.sh build-firmware-assets --profile repeater --version v1.18.0-hardened-dev \
+bash build.sh build-firmware-assets --profile repeater --version v0.1.0-dev \
   --target RAK_3401_repeater --target ThinkNode_M5_Repeater --output out/board-assets
-bash build.sh build-firmware-assets --profile pilot --version v1.18.0-hardened-dev \
+bash build.sh build-firmware-assets --profile pilot --version v0.1.0-dev \
   --output out/pilot-assets
 ```
 
 An omitted `--target` in the local command builds every environment in the selected profile. Files include the version and commit abbreviation. GitHub's nightly and manual builds run with read-only repository access and attach files to the Actions run.
 
-## Publish the verified Alpha assets
+## Standard release workflow
 
-Complete the physical and native gates in [MSHCHRD-29](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) before creating an Alpha tag or draft. Download the exact files whose hashes appear in the acceptance reports. Use the distinct Alpha tag `alpha-vX.Y.Z` so the standard full-matrix workflow does not rebuild them. Upload the verified binaries, their checksums, applicable notices, and release notes to the draft under that tag. Keep standard repeater and lab pilot files identifiable by their environment names. If publishing a selection from a larger package, generate `SHA256SUMS.txt` for that selection and verify each selected digest against the tested evidence first.
+Use the [release management procedure](docs/release/RELEASE_MANAGEMENT.md), [version lifecycle](docs/release/VERSIONING.md) and [approval checklist](docs/release/RELEASE_CHECKLIST.md). The `suite` profile builds the standard roles listed in the [firmware catalog](docs/hardened/firmware-catalog.md). Include the isolated pilot when the candidate needs the standard and pilot images built together.
 
-## Full-suite GitHub release
-
-After release acceptance and authorization, use a tag such as `firmware-v1.18.0-hardened` to build the full standard suite. For an existing tag, run **MeshCore firmware suite release** from the Actions tab and enter the tag. The legacy `repeater-vX.Y.Z-hardened` tag remains available for a repeater-only bundle.
-
-The full suite currently covers **430 configured targets** across repeater, Bluetooth companion, USB companion, and room-server firmware. The workflow uses the exact PlatformIO environments listed in the [firmware catalog](docs/hardened/firmware-catalog.md). It groups targets into batches to fit GitHub's job matrix. After every job completes, it verifies each target's artifact checksums and uploads the combined files with `SHA256SUMS.txt` to the draft for review. The pilot uses a separate build profile and its own validation evidence.
-
-The published catalog describes which firmware can be built for each board and role. Review the physical test report for the devices and combinations exercised on hardware. The First Alpha exact-image acceptance gate still applies before creating an Alpha tag or draft. [Physical evidence](docs/hardened/alpha-test-report.md)
+For First Alpha, keep the exact-image physical and native gates in [MSHCHRD-29](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29). Link the passing evidence in the draft workflow input. The workflow preserves uploaded files through approval and publication.
 
 ## Local tooling
 
@@ -73,7 +65,7 @@ bash build.sh check-repeater-firmwares
 The workflow uses `build-repeater-firmwares` with `--version` and `--target` to package each board. For an individual development package, use `--output` to choose a new output directory.
 
 ```sh
-bash build.sh build-repeater-firmwares --version v1.18.0-hardened \
+bash build.sh build-repeater-firmwares --version v0.1.0-dev \
   --target RAK_3401_repeater --target Heltec_v3_repeater \
   --output out/repeaters/local-check
 ```

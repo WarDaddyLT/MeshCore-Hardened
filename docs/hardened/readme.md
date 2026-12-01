@@ -43,6 +43,7 @@ flowchart TD
 
 ## Release notes
 
+- [Release management](../release/README.md) covers independent versioning, asset integrity, and approval.
 - [Alpha RC1](release-notes/1.18.0-hardened-alpha-rc1.md) covers the changes, installation, compatibility, and validation for the prerelease.
 
 [Back to the documentation index](../readme.md)

@@ -1,0 +1,90 @@
+name: Publish approved release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish
+        type: string
+        required: true
+      draft_id:
+        description: Draft release ID from Prepare release draft
+        type: string
+        required: true
+      resume_existing_tag:
+        description: Recover only an interrupted publication that already created its tag
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      draft_id:
+        type: string
+        required: true
+      resume_existing_tag:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: meshcore-hardened-release-administration
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    # GitHub requires push access to inspect unpublished release drafts.
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      approval-digest: ${{ steps.inspect.outputs.approval_digest }}
+      draft-url: ${{ steps.inspect.outputs.draft_url }}
+    steps:
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify draft and fix the review snapshot
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          RESUME_TAG: ${{ inputs.resume_existing_tag }}
+        run: |
+          args=()
+          if [[ "$RESUME_TAG" == true ]]; then args+=(--resume-existing-tag); fi
+          python3 scripts/release_management.py inspect "$GITHUB_REPOSITORY" "$VERSION" "$DRAFT_ID" "${args[@]}"
+
+  publish:
+    needs: inspect
+    runs-on: ubuntu-latest
+    environment:
+      name: release-publication
+      url: ${{ needs.inspect.outputs.draft-url }}
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Recheck approved assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SETTINGS_TOKEN: ${{ secrets.RELEASE_SETTINGS_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          RESUME_TAG: ${{ inputs.resume_existing_tag }}
+          APPROVAL_DIGEST: ${{ needs.inspect.outputs.approval-digest }}
+        run: |
+          args=()
+          if [[ "$RESUME_TAG" == true ]]; then args+=(--resume-existing-tag); fi
+          python3 scripts/release_management.py publish "$GITHUB_REPOSITORY" "$VERSION" "$DRAFT_ID" "$APPROVAL_DIGEST" "${args[@]}"
