@@ -176,7 +176,9 @@ class InventoryTests(unittest.TestCase):
                         self.assertEqual({row["category"] for row in firmware}, {label})
                         self.assertEqual({name for name in files if name.endswith((".uf2", ".zip"))},
                                          {row["filename"] for row in firmware})
-                        for item in ("Pre-Alpha Preview 1", f"/releases/tag/{category}-{FIRST}", "Fixed issues",
+                        for item in ('alt="MeshCore Hardened"', "C2_color_lockup_720w.png",
+                                     "C2_color_dark_background_lockup_720w.png",
+                                     "Pre-Alpha Preview 1", f"/releases/tag/{category}-{FIRST}", "Fixed issues",
                                      "Fixture limitation.", "Validation status", "Compatibility warnings"):
                             self.assertIn(item, draft["body"])
                         with self.assertRaisesRegex(ValueError, "release ID"):
