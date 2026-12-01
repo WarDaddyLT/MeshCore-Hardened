@@ -27,7 +27,7 @@ flowchart TD
 
 The suite includes configured role variants, such as ESP-NOW or RS232 repeaters and Ethernet room servers. Match the connection and hardware variant as well as the board name.
 
-Download a matching target from [Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) for a published build, or use [Build flashable firmware assets](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) and enter the exact target name. Select the proper profile. Nightly defaults cover the two standard bench repeaters. On-demand builds are available across the catalog. Use `firmware-vX.Y.Z-hardened` for the full-suite release workflow after release approval and validation. [Release instructions](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md) · [Physical test coverage](alpha-test-report.md)
+Download a matching target from [Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) for a published build, or use [Build flashable firmware assets](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) and enter the exact target name. Select the proper profile. Nightly defaults cover the two standard bench repeaters. On-demand builds are available across the catalog. For a full-suite release candidate, select `suite` in **Build release candidate**. [Release instructions](../release/README.md) · [Physical test coverage](alpha-test-report.md)
 
 To list the current release targets locally, run `bash build.sh build-firmware-assets --profile suite --list`. The dedicated `pilot` profile is separate from the standard profiles.
 

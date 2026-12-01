@@ -361,6 +361,8 @@ Use the [repository issues](https://github.com/WarDaddyLT/MeshCore-Hardened/issu
 
 ## 13. Build, quality and release requirements
 
+- Use the [release documentation](docs/release/README.md) as the source of truth for release administration. Follow the [release management procedure](docs/release/RELEASE_MANAGEMENT.md) and [approval checklist](docs/release/RELEASE_CHECKLIST.md).
+
 - Examine actual PlatformIO configuration before selecting `pio run -e <actual_repeater_environment>`; never invent an environment name. Build at least the actual nRF52840 test-board target and any other repeater boards included in the initial release.
 - During formal validation, run the existing native suites, add independent native coverage for the new modules, and make results reproducible.
 - Keep companion, room-server-only and sensor firmware targets untouched unless required for **compilation compatibility**, and never require users to flash custom companion firmware for production.

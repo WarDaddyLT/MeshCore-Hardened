@@ -21,6 +21,7 @@ Commands:
   build-firmware-assets --profile <role|suite|pilot> --version <version> [--target <target>]: Package selected firmware assets.
   check-repeater-firmwares [--target <target>]: Compile repeater targets and report every result.
   get-repeater-firmwares-to-build: List the repeater targets without building.
+  get-firmware-platforms <target> ...: List each target packaging platform in input order.
   build-room-server-firmwares: Build all chat room server firmwares for all build targets.
 
 Examples:
@@ -115,25 +116,24 @@ get_pio_envs_ending_with_string() {
   done
 }
 
-# get platform flag for a given environment
-# $1 should be the environment name
+# Resolve packaging platforms for the exact PlatformIO environments given.
 get_platform_for_env() {
   printf '%s' "$PIO_CONFIG_JSON" | python3 -c '
 import sys, json, re
-data = json.load(sys.stdin)
-for section, options in data:
-    if section == "env:" + sys.argv[1]:
-        options = dict(options)
-        for flag in options.get("build_flags", []):
-            match = re.search(r"(ESP32_PLATFORM|NRF52_PLATFORM|STM32_PLATFORM|RP2040_PLATFORM)", flag)
-            if match:
-                platform = match.group(1)
-                if platform == "NRF52_PLATFORM" and options.get("upload_protocol") == "jlink":
-                    platform = "NRF52_UF2_ONLY"
-                print(platform)
-                sys.exit(0)
-sys.exit(f"Unsupported or unknown PlatformIO environment: {sys.argv[1]}")
-' "$1"
+config = dict(json.load(sys.stdin))
+for target in sys.argv[1:]:
+    options = dict(config.get("env:" + target, []))
+    for flag in options.get("build_flags", []):
+        match = re.search(r"(ESP32_PLATFORM|NRF52_PLATFORM|STM32_PLATFORM|RP2040_PLATFORM)", flag)
+        if match:
+            platform = match.group(1)
+            if platform == "NRF52_PLATFORM" and options.get("upload_protocol") == "jlink":
+                platform = "NRF52_UF2_ONLY"
+            print(platform)
+            break
+    else:
+        sys.exit(f"Unsupported or unknown PlatformIO environment: {target}")
+' "$@"
 }
 
 # disable all debug logging flags if DISABLE_DEBUG=1 is set
@@ -298,6 +298,11 @@ build_firmwares() {
 case ${1:-} in
   list|-l)
     get_pio_envs
+    exit 0
+    ;;
+  get-firmware-platforms)
+    shift
+    get_platform_for_env "$@"
     exit 0
     ;;
   get-companion-firmwares-to-build)

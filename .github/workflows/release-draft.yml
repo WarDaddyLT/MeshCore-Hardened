@@ -1,0 +1,79 @@
+name: Prepare release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      category:
+        description: Firmware release category
+        type: choice
+        options: [companion, repeater, room-server]
+        required: true
+      version:
+        description: Independent project version that matches the candidate
+        type: string
+        required: true
+        default: v0.1.0-prealpha.1
+      candidate_run:
+        description: Successful Build release candidate run ID
+        type: string
+        required: true
+      evidence:
+        description: HTTPS link to exact-candidate validation (required from alpha)
+        type: string
+      inventory_reviewed:
+        description: I reviewed the candidate inventory, checksums and validation coverage
+        type: boolean
+        default: false
+      known_issues:
+        description: Optional known issues or compatibility limitations for these files
+        type: string
+  workflow_call:
+    inputs:
+      category:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      candidate_run:
+        type: string
+        required: true
+      evidence:
+        type: string
+      inventory_reviewed:
+        type: boolean
+        default: false
+      known_issues:
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: meshcore-hardened-release-administration-${{ inputs.category }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify candidate and create a new draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATEGORY: ${{ inputs.category }}
+          VERSION: ${{ inputs.version }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          EVIDENCE: ${{ inputs.evidence }}
+          INVENTORY_REVIEWED: ${{ inputs.inventory_reviewed }}
+          KNOWN_ISSUES: ${{ inputs.known_issues }}
+        run: |
+          args=()
+          if [[ "$INVENTORY_REVIEWED" == true ]]; then args+=(--inventory-reviewed); fi
+          python3 scripts/release_management.py prepare "$GITHUB_REPOSITORY" "$VERSION" "$CANDIDATE_RUN" \
+            --category="$CATEGORY" --evidence="$EVIDENCE" --known-issues="$KNOWN_ISSUES" "${args[@]}"

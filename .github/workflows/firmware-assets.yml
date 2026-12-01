@@ -16,7 +16,7 @@ on:
       version:
         description: Version label for the artifact filenames
         type: string
-        default: v1.18.0-hardened-dev
+        default: v0.1.0-dev
   pull_request:
     paths:
       - '.github/workflows/firmware-assets.yml'
@@ -42,7 +42,7 @@ jobs:
         env:
           PROFILE: ${{ matrix.profile }}
           TARGETS: ${{ inputs.targets }}
-          VERSION: ${{ inputs.version || 'v1.18.0-hardened-dev' }}
+          VERSION: ${{ inputs.version || 'v0.1.0-dev' }}
         run: |
           export FIRMWARE_BUILD_DATE=$(git show -s --format=%cs HEAD)
           args=(--profile "$PROFILE" --version "$VERSION" --output "$RUNNER_TEMP/firmware")
