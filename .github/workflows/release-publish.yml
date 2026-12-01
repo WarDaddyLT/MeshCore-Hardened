@@ -3,6 +3,11 @@ name: Publish approved release
 on:
   workflow_dispatch:
     inputs:
+      category:
+        description: Firmware release category
+        type: choice
+        options: [companion, repeater, room-server]
+        required: true
       version:
         description: Version to publish
         type: string
@@ -17,6 +22,9 @@ on:
         default: false
   workflow_call:
     inputs:
+      category:
+        type: string
+        required: true
       version:
         type: string
         required: true
@@ -32,7 +40,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: meshcore-hardened-release-administration
+  group: meshcore-hardened-release-administration-${{ inputs.category }}
   cancel-in-progress: false
 
 jobs:
@@ -55,13 +63,14 @@ jobs:
         id: inspect
         env:
           GH_TOKEN: ${{ github.token }}
+          CATEGORY: ${{ inputs.category }}
           VERSION: ${{ inputs.version }}
           DRAFT_ID: ${{ inputs.draft_id }}
           RESUME_TAG: ${{ inputs.resume_existing_tag }}
         run: |
           args=()
           if [[ "$RESUME_TAG" == true ]]; then args+=(--resume-existing-tag); fi
-          python3 scripts/release_management.py inspect "$GITHUB_REPOSITORY" "$VERSION" "$DRAFT_ID" "${args[@]}"
+          python3 scripts/release_management.py inspect "$GITHUB_REPOSITORY" "$VERSION" "$DRAFT_ID" --category="$CATEGORY" "${args[@]}"
 
   publish:
     needs: inspect
@@ -79,7 +88,7 @@ jobs:
       - name: Recheck approved assets and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_SETTINGS_TOKEN: ${{ secrets.RELEASE_SETTINGS_TOKEN }}
+          CATEGORY: ${{ inputs.category }}
           VERSION: ${{ inputs.version }}
           DRAFT_ID: ${{ inputs.draft_id }}
           RESUME_TAG: ${{ inputs.resume_existing_tag }}
@@ -87,4 +96,4 @@ jobs:
         run: |
           args=()
           if [[ "$RESUME_TAG" == true ]]; then args+=(--resume-existing-tag); fi
-          python3 scripts/release_management.py publish "$GITHUB_REPOSITORY" "$VERSION" "$DRAFT_ID" "$APPROVAL_DIGEST" "${args[@]}"
+          python3 scripts/release_management.py publish "$GITHUB_REPOSITORY" "$VERSION" "$DRAFT_ID" "$APPROVAL_DIGEST" --category="$CATEGORY" "${args[@]}"

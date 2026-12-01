@@ -1,10 +1,10 @@
 # Asset conventions
 
-Use the exact PlatformIO environment, including its board spelling, firmware role, connection variant and case. A managed release contains the selected role profiles under one independent version. Use the [firmware catalog](../hardened/firmware-catalog.md) to choose supported targets.
+Use the exact case-sensitive PlatformIO environment. Preserve the hardware spelling, underscores, hyphens, display configuration, revision, interface and other target qualifiers. Each GitHub release contains firmware for its own category. Use the [firmware catalog](../hardened/firmware-catalog.md) to choose supported targets.
 
 ```text
-<PlatformIO-environment>-<release-tag>-<short-Hardened-source-SHA>.<ext>
-<PlatformIO-environment>-<release-tag>-<short-Hardened-source-SHA>-merged.bin
+<PlatformIO-environment>-<project-version>-<short-Hardened-source-SHA>.<ext>
+<PlatformIO-environment>-<project-version>-<short-Hardened-source-SHA>-merged.bin
 ```
 
 | Reference release | Convention retained |
@@ -26,8 +26,10 @@ For example, the new naming yields `ThinkNode_M5_Repeater-v0.1.0-prealpha.1-abcd
 | Actions candidate ZIP | Download container for the release assets |
 | `pilot` profile | Isolated test firmware with its own PlatformIO target and compatibility limits |
 
+The short SHA is a Git abbreviation of the full Hardened source commit and has at least seven hexadecimal characters. The version string includes its leading v and complete prerelease suffix. The packager emits each file in its actual format. An extension change cannot convert firmware between formats.
+
 The [build guide](../../RELEASE.md) gives hardware-specific packaging details. Build coverage and hardware validation are recorded separately. Keep the compatibility information and limitations in the reviewed evidence and the release notes.
 
-Each release includes `LICENSE.txt`, `LICENSE-ed25519.txt`, `SHA256SUMS.txt`, `release-manifest.json` and `RELEASE_NOTES.md`. The checksum manifest lists every uploaded file except itself. The JSON manifest records the full Hardened source commit, upstream metadata, profile, target list, exact Actions run and attempt, archive digest and validation URL. GitHub’s built-in Source code downloads are generated from the tag and sit outside the uploaded-asset checksum list.
+Each release includes `LICENSE.txt`, `LICENSE-ed25519.txt`, `SHA256SUMS.txt`, `release-manifest.json` and `RELEASE_NOTES.md` plus the reviewed [ASSET_INVENTORY.json](ASSET_INVENTORY.md). The checksum manifest lists every uploaded file except itself. The JSON manifest records the full Hardened source commit, upstream metadata, profile, target list, exact Actions run and attempt, archive digest and validation URL. GitHub’s built-in Source code downloads are generated from the tag and sit outside the uploaded-asset checksum list.
 
-To verify a complete set in a clean directory, run `sha256sum -c SHA256SUMS.txt` on Linux or `shasum -a 256 -c SHA256SUMS.txt` on macOS. For partial downloads, compare the selected file’s SHA-256 with its exact filename entry. Use [GitHub release verification](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity) to verify GitHub’s immutable release and its attestation.
+To verify a complete set in a clean directory, run `sha256sum -c SHA256SUMS.txt` on Linux or `shasum -a 256 -c SHA256SUMS.txt` on macOS. For partial downloads, compare the selected file’s SHA-256 with its exact filename entry.

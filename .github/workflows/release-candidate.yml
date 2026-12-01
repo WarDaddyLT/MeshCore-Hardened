@@ -12,7 +12,7 @@ on:
         description: Firmware role, full standard suite, or isolated pilot
         type: choice
         options: [repeater, companion-ble, companion-usb, room-server, suite, suite-with-pilot, pilot]
-        default: repeater
+        default: suite
       targets:
         description: Space-separated PlatformIO environments (blank builds the selected profile)
         type: string
@@ -110,6 +110,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-build-environment
       - uses: actions/download-artifact@v8
         with:
           pattern: release-batch-*
@@ -121,8 +122,12 @@ jobs:
           PROFILE: ${{ inputs.profile }}
           TARGETS: ${{ needs.plan.outputs.targets }}
         run: |
-          python3 scripts/collect_repeater_release.py --targets "$TARGETS" \
-            --artifacts "$RUNNER_TEMP/release-batches" --output "$RUNNER_TEMP/release-candidate"
+          if ! collection=$(python3 scripts/collect_repeater_release.py --targets "$TARGETS" \
+            --artifacts "$RUNNER_TEMP/release-batches" --output "$RUNNER_TEMP/release-candidate" 2>&1); then
+            printf '### Candidate collection failed\n\n%s\n' "$collection" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          printf '%s\n' "$collection"
           python3 scripts/release_management.py record "$RUNNER_TEMP/release-candidate" \
             "$VERSION" "$GITHUB_SHA" "$PROFILE" "$TARGETS"
           {
