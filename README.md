@@ -63,6 +63,8 @@ Hardened adds more selective controls. Review the current policy with `rules tra
 | **Protected** | Drop unattributable transit. Eligible new keys start at zero forwarding allowance after a fresh signed advert. The allowance grows over 72 hours of powered-on time. | `rules mode protected` |
 | **Locked** | During an incident, limit eligible verified transit to explicitly approved keys. | `rules mode locked` |
 
+![MeshCore Hardened operating modes comparing Normal, Protected, and Locked](docs/MeshCore_Hardened_Brand_Kit/diagrams/01-operating-modes.png)
+
 Use `rules add deny client <full-public-key> local` to deny a verified client. Use `rules add allow repeater <full-public-key> local` to approve a verified repeater. Both rule types support either role. Check `rules list`, save the returned rule ID, and use `rules delete <rule-id>` to remove it. A deny takes precedence over an allow. `rules freeze start 60` temporarily blocks new automatic enrollment for 60 minutes while approved administrators retain access. [Trust, probation, and enrollment freeze](docs/hardened/hardened-repeater-cli.md#persistent-rules)
 
 ### Manage and observe your repeaters
