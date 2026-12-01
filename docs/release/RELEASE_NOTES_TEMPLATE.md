@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/$repo/$branding_commit/docs/MeshCore_Hardened_Brand_Kit/branding/color/C2_color_dark_background_lockup_720w.png">
+  <img src="https://raw.githubusercontent.com/$repo/$branding_commit/docs/MeshCore_Hardened_Brand_Kit/branding/color/C2_color_lockup_720w.png" alt="MeshCore Hardened" width="420">
+</picture>
+
 ## Release details
 
 | Field | Value |
