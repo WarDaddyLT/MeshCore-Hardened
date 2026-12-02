@@ -6,7 +6,7 @@
 
 **Keep legitimate messages moving through the repeaters you manage.** MeshCore Hardened adds practical controls for spam, floods, and misconfigured devices on LoRa meshes. Operators can filter traffic, restrict verified clients and peers, and check what a repeater actually forwarded or dropped. Stock MeshCore companions and apps continue to use ordinary messaging in **Normal** mode.
 
-[Firmware catalog](docs/hardened/firmware-catalog.md) · [Get started](#get-started) · [Operator guide](docs/hardened/operator-guide.md) · [Features and commands](#features-and-commands) · [Common incidents](#respond-to-common-incidents) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
+[Firmware catalog](docs/hardened/firmware-catalog.md) · [Get started](#get-started) · [Operator guide](docs/hardened/operator-guide.md) · [Operating modes](#operating-modes) · [Features and commands](#features-and-commands) · [Common incidents](#respond-to-common-incidents) · [Messaging compatibility](#messaging-compatibility) · [Bench results](#bench-results) · [Full documentation](docs/readme.md)
 
 ## What you get
 
@@ -55,13 +55,15 @@ Run `filter` to view all three settings. Use `off` to disable a filter. Hardened
 
 Hardened adds more selective controls. Review the current policy with `rules traffic`. For example, cap group text at 30 forwarding candidates per minute with `rules traffic category group-text limit 30`. Use `rules drops group-text` to see category drops and `rules airtime` to inspect its configured airtime share. [Packet and airtime controls](docs/hardened/hardened-repeater-cli.md#forwarding-controls-by-packet-type-and-category)
 
-### Control participation by key and mode
+### Operating modes
 
-| Mode | When to use it | Command |
-| --- | --- | --- |
-| **Normal** | Keep ordinary stock messaging available, with filters and verified-key bans in force. | `rules mode normal` |
-| **Protected** | Drop unattributable transit. Eligible new keys start at zero forwarding allowance after a fresh signed advert. The allowance grows over 72 hours of powered-on time. | `rules mode protected` |
-| **Locked** | During an incident, limit eligible verified transit to explicitly approved keys. | `rules mode locked` |
+**Normal** is the default for everyday use. It forwards eligible stock MeshCore traffic, including ordinary group messages whose sender the repeater cannot verify. Configured packet filters, verified-key bans, and forwarding limits still apply. Set it with `rules mode normal`.
+
+**Protected** drops traffic whose sender the repeater cannot verify. A fresh signed advert from an eligible new client or repeater starts probation. The share of its eligible adverts that may be forwarded grows from zero to the full probation allowance over 72 hours of repeater uptime. Stock group messages remain blocked, even on private channels. Set it with `rules mode protected`.
+
+**Locked** restricts forwarding of signed client and repeater adverts to explicitly allowlisted keys. A deny rule still takes precedence, and completing Protected probation does not grant Locked access. Previously enrolled administrators retain authenticated local management access in both modes. Set it with `rules mode locked`.
+
+![MeshCore Hardened operating modes comparing Normal, Protected, and Locked](docs/MeshCore_Hardened_Brand_Kit/diagrams/01-operating-modes.png)
 
 Use `rules add deny client <full-public-key> local` to deny a verified client. Use `rules add allow repeater <full-public-key> local` to approve a verified repeater. Both rule types support either role. Check `rules list`, save the returned rule ID, and use `rules delete <rule-id>` to remove it. A deny takes precedence over an allow. `rules freeze start 60` temporarily blocks new automatic enrollment for 60 minutes while approved administrators retain access. [Trust, probation, and enrollment freeze](docs/hardened/hardened-repeater-cli.md#persistent-rules)
 
