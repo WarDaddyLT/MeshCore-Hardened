@@ -951,10 +951,16 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 #endif
 }
 
+#ifdef MESHCORE_AUTH_FLOOD
+#include <helpers/AuthFloodBoot.h>
+#endif
 void MyMesh::begin() {
   BaseChatMesh::begin();
 
   if (!_store->loadMainIdentity(self_id)) {
+#ifdef MESHCORE_AUTH_FLOOD
+    if (mesh::f1::provisioned(*_store->getPrimaryFS())) mesh::f1::storageHold();
+#endif
     self_id = radio_new_identity(); // create new random identity
     int count = 0;
     while (count < 10 && (self_id.pub_key[0] == 0x00 || self_id.pub_key[0] == 0xFF)) { // reserved id hashes
@@ -962,6 +968,10 @@ void MyMesh::begin() {
       count++;
     }
     _store->saveMainIdentity(self_id);
+#ifdef MESHCORE_AUTH_FLOOD
+    mesh::LocalIdentity readback;
+    if (!_store->loadMainIdentity(readback) || !self_id.matches(readback)) mesh::f1::storageHold();
+#endif
   }
 
 // if name is provided as a build flag, use that as default node name instead
@@ -986,6 +996,13 @@ void MyMesh::begin() {
 #endif
 
   // load persisted prefs
+#ifdef MESHCORE_AUTH_FLOOD
+  _auth.begin(_store->getPrimaryFS(),self_id);
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  _gateway.begin(_store->getPrimaryFS(), self_id);
+  for (size_t i = 0; i < 2; ++i) _gatewayUsed[i] = _gateway.state().profiles[i].reservedThrough;
+#endif
   _store->loadPrefs(_prefs);
   sensors.node_lat = _prefs.node_lat;
   sensors.node_lon = _prefs.node_lon;
@@ -1262,6 +1279,26 @@ void MyMesh::handleCmdFrame(size_t len) {
                         : ERR_CODE_UNSUPPORTED_CMD); // unknown recipient, or unsupported TXT_TYPE_*
     }
   } else if (cmd_frame[0] == CMD_SEND_CHANNEL_TXT_MSG) { // send GroupChannel text msg
+    if (len < 7) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+#ifdef MESHCORE_AUTH_FLOOD
+    if (!_auth.store.healthy(self_id) || _auth.config().signedTx) {
+      if (cmd_frame[1] != TXT_TYPE_PLAIN) {
+        writeErrFrame(ERR_CODE_UNSUPPORTED_CMD);
+        return;
+      }
+      bool queued = mesh::f1::channelCommand(cmd_frame, len,
+          [this](uint8_t index, uint32_t timestamp, const char* text, size_t count) {
+            ChannelDetails channel;
+            return getChannel(index, channel) && sendAuth(timestamp, channel, text, count);
+          });
+      if (queued) writeOKFrame();
+      else writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+#endif
     int i = 1;
     uint8_t txt_type = cmd_frame[i++]; // should be TXT_TYPE_PLAIN
     uint8_t channel_idx = cmd_frame[i++];
@@ -1275,6 +1312,13 @@ void MyMesh::handleCmdFrame(size_t len) {
     } else {
       ChannelDetails channel;
       bool success = getChannel(channel_idx, channel);
+#ifdef MESHCORE_PROTECTED_GATEWAY
+      if (!_gateway.healthy(self_id) || _gateway.state().active) {
+        if (success && sendGatewayText(msg_timestamp, channel.channel, text, len - i)) writeOKFrame();
+        else writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+        return;
+      }
+#endif
       if (success && sendGroupMessage(msg_timestamp, channel.channel, _prefs.node_name, text, len - i)) {
         writeOKFrame();
       } else {
@@ -1612,7 +1656,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     memcpy(&reply[i], &total, 4); i += 4;
     _serial->writeFrame(reply, i);
   } else if (cmd_frame[0] == CMD_EXPORT_PRIVATE_KEY) {
-#if ENABLE_PRIVATE_KEY_EXPORT
+#if ENABLE_PRIVATE_KEY_EXPORT && !defined(MESHCORE_AUTH_FLOOD)
     uint8_t reply[65];
     reply[0] = RESP_CODE_PRIVATE_KEY;
     self_id.writeTo(&reply[1], 64);
@@ -1886,6 +1930,15 @@ void MyMesh::handleCmdFrame(size_t len) {
     }
   } else if (cmd_frame[0] == CMD_SIGN_FINISH) {
     if (sign_data) {
+#ifdef MESHCORE_AUTH_FLOOD
+      if ((sign_data_len >= 13 && !memcmp(sign_data,"MCH-F1-ORIGIN",13))
+          || (sign_data_len >= 9 && !memcmp(sign_data,"MCH-F1-TX",9))) {
+        free(sign_data);
+        sign_data = nullptr;
+        writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+        return;
+      }
+#endif
       self_id.sign(&out_frame[1], sign_data, sign_data_len);
 
       free(sign_data); // don't need sign_data now
@@ -2129,6 +2182,9 @@ void MyMesh::handleCmdFrame(size_t len) {
     }
     _serial->writeFrame(out_frame, i);
   } else if (cmd_frame[0] == CMD_SEND_RAW_PACKET && len >= 4) {
+#ifdef MESHCORE_AUTH_FLOOD
+    if (mesh::f1::header(cmd_frame[2])) { writeErrFrame(ERR_CODE_ILLEGAL_ARG); return; }
+#endif
     auto pkt = obtainNewPacket();
     if (pkt) {
       uint8_t priority = cmd_frame[1];
@@ -2307,12 +2363,31 @@ void MyMesh::checkCLIRescueCmd() {
   }
   while (Serial.available() && len < sizeof(cli_command)-1) {
     char c = Serial.read();
+#ifdef MESHCORE_AUTH_FLOOD
+    if (cli_overflow || c == 0) {
+      cli_overflow = c != '\r';
+      if (!cli_overflow) Serial.println("Err - invalid line");
+      cli_command[0] = 0;
+      len = 0;
+      continue;
+    }
+#endif
     if (c != '\n') {
       cli_command[len++] = c;
       cli_command[len] = 0;
     }
     Serial.print(c);  // echo
+#ifdef MESHCORE_AUTH_FLOOD
+    if (c == '\r') break;
+#endif
   }
+#ifdef MESHCORE_AUTH_FLOOD
+  if (len == sizeof(cli_command)-1 && cli_command[len-1] != '\r') {
+    cli_overflow = true;
+    cli_command[0] = 0;
+    return;
+  }
+#endif
   if (len == sizeof(cli_command)-1) {  // buffer full: treat as a completed line
     cli_command[sizeof(cli_command)-2] = '\r';  // place end-of-line marker inside the buffer
     cli_command[sizeof(cli_command)-1] = 0;     // keep the buffer NUL-terminated
@@ -2322,6 +2397,21 @@ void MyMesh::checkCLIRescueCmd() {
     cli_command[len - 1] = 0;  // replace newline with C string null terminator
 
     reply_buf[0] = 0;
+#ifdef MESHCORE_AUTH_FLOOD
+    if (!strncmp(cli_command,"auth ",5)) {
+      TransportKey key;
+      _auth.command(cli_command+5,reply_buf,self_id,'C',"client",authReady(key),false,true,
+        [](const mesh::f1::Member&) { return true; },
+        [](const char* name) { return !strcmp(name,"*") || (name[0]=='#' && name[1] && !strchr(name,' ')); });
+      Serial.println(reply_buf);
+    } else
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+    if (strncmp(cli_command, "gw ", 3) == 0) {
+      gatewayCommand(cli_command + 3, reply_buf);
+      Serial.println(reply_buf);
+    } else
+#endif
     if (handleCommand(cli_command, 0, reply_buf)) {
       // command was handled, print reply output
       Serial.print("  "); Serial.print(reply_buf); Serial.println();
@@ -2504,7 +2594,47 @@ void MyMesh::loop() {
   if (_cli_rescue) {
     checkCLIRescueCmd();
   } else {
+#ifdef MESHCORE_AUTH_FLOOD
+    // A physical console can request Rescue before the first binary frame.
+    // Once binary input starts, only the frame decoder may consume USB bytes.
+    static bool console = true;
+    static unsigned matched = 0;
+    static const char request[] = "F1 RESCUE\r";
+    while (console && Serial.available()) {
+      if (Serial.peek() != request[matched]) {
+        console = false;
+        break;
+      }
+      Serial.read();
+      if (++matched == sizeof(request) - 1) {
+        console = false;
+        enterCLIRescue();
+        return;
+      }
+    }
+#endif
     checkSerialInterface();
+#if defined(MESHCORE_AUTH_FLOOD) && !defined(ENABLE_USB_INTERFACE) && defined(BLE_PIN_CODE)
+    // USB observations while BLE is active. Never dispatch into Rescue or
+    // the configuration parser. Keep line state separate from Rescue input.
+    static char query[14];
+    static unsigned used = 0;
+    for (unsigned i = 0; i < sizeof query && Serial.available(); ++i) {
+      int ch = Serial.read();
+      if (ch == '\r' || ch == '\n') {
+        if (used < sizeof query) {
+          query[used] = 0;
+          if (!strncmp(query,"auth ",5) && _auth.readStats(query+5,reply_buf,true)) {
+            Serial.println(reply_buf);
+          }
+        }
+        used = 0;
+        break;
+      }
+      if (!ch) used = sizeof query;
+      if (used < sizeof query) query[used++] = ch;
+    }
+#endif
 #if defined(ENABLE_WIFI_INTERFACE) && defined(RP2040_PLATFORM) && !defined(ENABLE_USB_INTERFACE)
     // RP2040 WiFi builds are headless and have no way into the rescue CLI (that needs a
     // display + long-press), so serve config commands on the otherwise unused USB serial
@@ -2538,3 +2668,207 @@ bool MyMesh::advert() {
 bool MyMesh::hasPendingWork() const {
   return _mgr->getOutboundTotal() > 0 || dirty_contacts_expiry != 0;
 }
+
+#ifdef MESHCORE_PROTECTED_GATEWAY
+namespace gw = mesh::protected_gateway;
+
+void MyMesh::gatewayCommand(const char* args, char* reply) {
+  auto next = _gateway.state();
+  const bool healthy = _gateway.healthy(self_id);
+  if (strcmp(args, "status") == 0) {
+    bool exhausted = false;
+    if (healthy && next.active && next.active <= 2) {
+      auto ceiling = next.profiles[next.active - 1].reservedThrough;
+      exhausted = _gatewayUsed[next.active - 1] == ceiling && !gw::reserveCounterBlock(ceiling);
+    }
+    snprintf(reply, 64, "GW active=%u slots=%u,%u fs=%s%s", next.active,
+             !mesh::Utils::isZeroes(next.profiles[0].generation, 16),
+             !mesh::Utils::isZeroes(next.profiles[1].generation, 16), healthy ? "ok" : "recover",
+             exhausted ? " counter=rotate" : "");
+    return;
+  }
+  if (strcmp(args, "recover") == 0) {
+    GatewayState safe{};
+    safe.active = 1;   // Incomplete slot keeps protected sends closed.
+    ++_gatewayEpoch;
+    _gatewayUsed[0] = _gatewayUsed[1] = 0;
+    strcpy(reply, _gateway.recover(self_id, safe) ? "OK - enroll fresh bindings" : "Err - gateway storage");
+    return;
+  }
+  if (!healthy) {
+    strcpy(reply, "Err - gateway storage recovery required");
+    return;
+  }
+  strcpy(reply, "Err - invalid gateway command");
+  int resetSlot = -1;
+  if (strcmp(args, "off") == 0) next.active = 0;
+  else if (strncmp(args, "use ", 4) == 0 && strlen(args) == 5 && (args[4] == '1' || args[4] == '2')) {
+    next.active = args[4] - '0';
+    if (mesh::Utils::isZeroes(next.profiles[next.active - 1].generation, 16)) return;
+  } else {
+    bool bind = strncmp(args, "bind ", 5) == 0;
+    if (!bind && strncmp(args, "key ", 4) != 0) return;
+    const auto* rest = args + (bind ? 5 : 4);
+    if ((rest[0] != '1' && rest[0] != '2') || rest[1] != ' ') return;
+    const int slot = rest[0] - '1';
+    auto& profile = next.profiles[slot];
+    const auto* value = rest + 2;
+    if (!bind) {
+      uint8_t key[PUB_KEY_SIZE];
+      if (!gw::decodeHex(value, key, sizeof key)) return;
+      if (memcmp(profile.key, key, sizeof key)) {
+        profile = {};
+        memcpy(profile.key, key, sizeof key);
+        resetSlot = slot;
+      }
+    } else {
+      if (strlen(value) < 34 || value[32] != ' ' || mesh::Utils::isZeroes(profile.key, PUB_KEY_SIZE)) return;
+      char hex[33];
+      memcpy(hex, value, 32);
+      hex[32] = 0;
+      uint8_t generation[16];
+      if (!gw::decodeHex(hex, generation, sizeof generation)) return;
+      const auto* name = value + 33;
+      uint8_t scope[16]{};
+      if (strcmp(name, "*") != 0) {
+        if (name[0] != '#' || !name[1] || strlen(name) > 31) return;
+        for (auto c = name + 1; *c; ++c) {
+          const auto ch = static_cast<uint8_t>(*c);
+          if (!(ch == '-' || ch == '$' || ch == '#' || (ch >= '0' && ch <= '9') || ch >= 'A')) return;
+        }
+        mesh::Utils::sha256(scope, sizeof scope, reinterpret_cast<const uint8_t*>(name), strlen(name));
+      }
+      if (memcmp(profile.generation, generation, sizeof generation)) {
+        memcpy(profile.generation, generation, sizeof generation);
+        profile.reservedThrough = 0;
+        resetSlot = slot;
+      }
+      memcpy(profile.scope, scope, sizeof scope);
+    }
+  }
+  if (_gateway.commit(next, self_id)) {
+    ++_gatewayEpoch;
+    if (resetSlot >= 0) _gatewayUsed[resetSlot] = 0;
+    strcpy(reply, "OK");
+  } else strcpy(reply, "Err - gateway storage");
+}
+
+bool MyMesh::sendGatewayText(uint32_t timestamp, mesh::GroupChannel& channel, const char* text, size_t length) {
+  if (!_gateway.healthy(self_id) || !length || memchr(text, 0, length)) return false;
+  auto state = _gateway.state();
+  if (state.active < 1 || state.active > 2) return false;
+  const auto slot = state.active - 1;
+  auto& profile = state.profiles[slot];
+  if (mesh::Utils::isZeroes(profile.key, PUB_KEY_SIZE)
+      || mesh::Utils::isZeroes(profile.generation, sizeof profile.generation)) return false;
+  TransportKey scope{};
+  if (!send_unscoped) {
+    memcpy(scope.key, send_scope.isNull() ? _prefs.default_scope_key : send_scope.key, sizeof scope.key);
+  }
+  if (memcmp(scope.key, profile.scope, sizeof scope.key)) return false;
+
+  auto* packet = createGroupText(timestamp, channel, _prefs.node_name, text, length, false);
+  if (!packet) return false;
+  const auto header = scope.isNull() ? gw::UnscopedHeader : gw::ScopedHeader;
+  packet->header = header;
+  auto& used = _gatewayUsed[slot];
+  if (used == profile.reservedThrough) {
+    if (!gw::reserveCounterBlock(profile.reservedThrough) || !_gateway.commit(state, self_id)) {
+      releasePacket(packet);
+      return false;
+    }
+  }
+  uint8_t wire[gw::MaxWire];
+  const auto size = gw::encode(wire, sizeof wire, self_id, mesh::Identity(profile.key),
+                              profile.generation, scope.key, header, ++used, packet->payload, packet->payload_len);
+  if (!size) {
+    releasePacket(packet);
+    return false;
+  }
+  // The static send queue has the same capacity as the packet pool. A packet
+  // allocated above owns a queue slot, including when every other slot is busy.
+  getTables()->markSeen(packet);
+  packet->gateway_epoch = _gatewayEpoch;
+  packet->header = wire[0];
+  packet->path_len = wire[1];
+  packet->payload_len = size - 2;
+  memcpy(packet->payload, wire + 2, packet->payload_len);
+  sendPacket(packet, 0, 0);
+  return true;
+}
+
+bool MyMesh::permitGatewayTransmit(const mesh::Packet& packet) {
+  if (packet.header != gw::Header) return true;
+  return _gateway.healthy(self_id) && _gateway.state().active && packet.gateway_epoch == _gatewayEpoch;
+}
+#endif
+
+#ifdef MESHCORE_AUTH_FLOOD
+bool MyMesh::authReady(TransportKey& key) {
+  const auto& c = _auth.config();
+  if (!_auth.store.healthy(self_id) || !c.enabled || c.self(self_id,'C')<0 || !c.scope[0]) return false;
+  key = {};
+  if (strcmp(c.scope,"*")) mesh::Utils::sha256(key.key,16,(const uint8_t*)c.scope,strlen(c.scope));
+  return true;
+}
+
+void MyMesh::authLabel(char* out, size_t size) const {
+  const auto& c = _auth.config();
+  if (!_auth.store.healthy(self_id)) snprintf(out,size,"F1 storage hold");
+  else if (c.signedTx) snprintf(out,size,"Signed %.13s",c.scope);
+  else snprintf(out,size,"Stock %.13s",send_unscoped ? "*" : !send_scope.isNull() ? "override" :
+                _prefs.default_scope_name[0] ? _prefs.default_scope_name : "*");
+}
+
+bool MyMesh::sendAuth(uint32_t stamp, ChannelDetails& channel, const char* text, size_t len) {
+  TransportKey key;
+  if (!authReady(key)) return false;
+  uint8_t selected[16]{};
+  if (!send_unscoped) memcpy(selected,send_scope.isNull()?_prefs.default_scope_key:send_scope.key,16);
+  if (memcmp(selected,key.key,16)) return false;
+  auto& group = channel.channel;
+  if (!mesh::f1::validText(group.secret,group.hash[0],channel.name,text,len)) return false;
+  auto* inner = createGroupText(stamp,group,_prefs.node_name,text,len,false);
+  if (!inner) return false;
+  _origin.inner = *inner;
+  releasePacket(inner);
+  const auto& c = _auth.config();
+  int local = c.self(self_id,'C');
+  uint32_t seq = _auth.next(self_id);
+  if (!seq || !_origin.originate(_auth.transcript,c,key,local,self_id,seq)
+      || !_auth.queue(*_mgr,_origin,self_id,local,key,futureMillis(0),0,false,
+                      [](mesh::Packet*,unsigned){ return true; })) return false;
+  getTables()->markSeen(&_origin.inner);
+  return true;
+}
+
+bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
+  TransportKey key;
+  if (!_auth.pending(p) || !authReady(key) || !_auth.config().signedTx) return false;
+  if (send_unscoped) return key.isNull();
+  return !memcmp(key.key,send_scope.isNull()?_prefs.default_scope_key:send_scope.key,16);
+}
+
+mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* p) {
+  const auto& c = _auth.config();
+  if (!mesh::f1::header(p->header)) {
+    if (p->getPayloadType()==PAYLOAD_TYPE_GRP_TXT && (c.rx==2 || !_auth.store.healthy(self_id))) return ACTION_RELEASE;
+    return mesh::Mesh::onRecvPacket(p);
+  }
+  TransportKey key;
+  if (!authReady(key)) return ACTION_RELEASE;
+  mesh::f1::inbox(_auth, self_id, *p, key, millis(), *getTables(), [this](mesh::Packet& inner) {
+    mesh::GroupChannel matches[4];
+    int n = searchChannelsByHash(inner.payload, matches, 4);
+    for (int i = 0; i < n; ++i) {
+      uint8_t plain[MAX_PACKET_PAYLOAD];
+      int len = mesh::Utils::MACThenDecrypt(matches[i].secret, plain, inner.payload+1, inner.payload_len-1);
+      if (len < 5 || plain[4] != 0) continue;
+      onGroupDataRecv(&inner, PAYLOAD_TYPE_GRP_TXT, matches[i], plain, len);
+      return true;
+    }
+    return false;
+  });
+  return ACTION_RELEASE;
+}
+#endif

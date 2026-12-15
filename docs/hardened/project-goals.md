@@ -1,5 +1,7 @@
 # MeshCore Hardened project goals
 
+For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+
 ## Why this project exists
 
 People use MeshCore to communicate. A legitimate user should still be able to send a message when another device spams the mesh, floods it with data, or consumes forwarding capacity because it is misconfigured. Operators need a way to exclude disruptive devices and keep their traffic from spreading through the repeaters they manage.
@@ -26,7 +28,7 @@ The managed network consists of the repeaters running Hardened. It may be the en
 
 First Alpha operators enter and verify local policy, enrolled client keys, and trusted repeater peers on each standalone managed repeater through the authorized admin CLI. Named subnet membership, subnet onboarding, and automatic policy propagation are post-Alpha milestones. Operators can still isolate an affected part of the network by applying local modes and rules to the relevant repeaters.
 
-Use the [implementation plan](implementation-plan.md) and [Alpha test report](alpha-test-report.md) to track which goals have working firmware and hardware evidence.
+Use the [community Alpha guide](f1-review.md) and [Alpha test report](alpha-test-report.md) to track which goals have working firmware and hardware evidence.
 
 ## Threats and remedies
 
@@ -147,7 +149,7 @@ Make applied mode and revision available through authenticated, on-demand peer s
 
 Start with single-frame authenticated Public group text in First Alpha. Bind the message to its enrolled author, channel and scope, type, and freshness. Managed repeaters and capable receiving clients independently verify the author’s proof. Authenticate each directed repeater handoff separately and retain the original proof across managed hops. Each repeater applies locally committed authorization, revocation, and forwarding limits. A revoked credential stops participating where the operator has applied the revocation.
 
-Design authenticated private group messaging, direct client delivery, and additional packet categories separately. Cover reboot, disconnected repeaters, and stale local policy before relying on enforcement across a segment. Preserve stock interoperability in Normal. See the [authenticated messaging implementation plan](authenticated-messaging-plan.md).
+[Signed channel text](authenticated-flood.md) supports private groups. Direct messages and other payload classes retain their existing formats.
 
 ## General hardening
 
@@ -164,4 +166,4 @@ Measure legitimate stock-client message delivery and delay before, during, and a
 
 For authenticated messaging, demonstrate on the four-device bench that an enrolled client’s protected message crosses both repeaters, a revoked client’s protected message stops when both repeaters have applied the ban, and the enrolled client continues communicating. Record route evidence, delivery, delay, and the cost in bytes, airtime, and device resources.
 
-The [README](https://github.com/WarDaddyLT/MeshCore-Hardened#readme) describes the current firmware. The [implementation plan](implementation-plan.md) records work in progress and validation evidence.
+The [README](https://github.com/WarDaddyLT/MeshCore-Hardened#readme) describes the current firmware. The [community Alpha guide](f1-review.md) records work in progress and validation evidence.

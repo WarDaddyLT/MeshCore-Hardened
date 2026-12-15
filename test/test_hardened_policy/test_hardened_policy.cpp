@@ -3,6 +3,7 @@
 #include "ReceiveWork.h"
 #include "RuleStore.h"
 #include <helpers/AuthenticatedPublicDelivery.h>
+#include <helpers/ProtectedGatewayStore.h>
 #include <helpers/AuthenticatedPublicSession.h>
 
 namespace {
@@ -382,6 +383,182 @@ TEST(HardenedPolicy, ReceiveChecksRejectIncompleteFramesBeforeCryptoWork) {
   EXPECT_TRUE(work.admit(100));
   EXPECT_FALSE(work.admit(599));
   EXPECT_TRUE(work.admit(600));
+}
+
+TEST(ProtectedGateway, IndependentVectorAndDestinationBinding) {
+  namespace gw = mesh::protected_gateway;
+  class Seed : public mesh::RNG {
+  public:
+    void random(uint8_t* output, size_t count) override {
+      for (size_t i = 0; i < count; ++i) output[i] = i;
+    }
+  } seed;
+  mesh::LocalIdentity author(&seed);
+  mesh::Identity gateway("29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7");
+  uint8_t generation[16], scope[16], payload[19], expected[94], actual[gw::MaxWire];
+  ASSERT_TRUE(gw::decodeHex("a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", generation, sizeof generation));
+  ASSERT_TRUE(gw::decodeHex("997132bea4e4292b5e57a1e47abd9f69", scope, sizeof scope));
+  ASSERT_TRUE(gw::decodeHex("112a86ea8e52ee6a7481f9e218ad956e9e1c77", payload, sizeof payload));
+  ASSERT_TRUE(gw::decodeHex(
+      "564081219ce34301000000112a86ea8e52ee6a7481f9e218ad956e9e1c77"
+      "a46fc0fecdc5fff87832a5a71bdbe64d4850a26de0ccbc41164a96d416bf734164"
+      "c2508b030b24f2161c13b3d6139d138811b446b3753237c400c6688d78b201",
+      expected, sizeof expected));
+  uint8_t publicPsk[32]{};
+  ASSERT_TRUE(gw::decodeHex("8b3387e9c5cdea6ac9e5edbaa115cd72", publicPsk, 16));
+  uint8_t plaintext[] = {0, 0xf1, 0x53, 0x65, 0, 'T', 'e', 's', 't', ':', ' ', 'h', 'i'};
+  uint8_t stock[19]{0x11};
+  ASSERT_EQ(18, mesh::Utils::encryptThenMAC(publicPsk, stock + 1, plaintext, sizeof plaintext));
+  ASSERT_EQ(0, memcmp(stock, payload, sizeof stock));
+  ASSERT_EQ(sizeof expected, gw::encode(actual, sizeof actual, author, gateway,
+                                       generation, scope, gw::ScopedHeader, 1, stock, sizeof stock));
+  EXPECT_EQ(0, memcmp(expected, actual, sizeof expected));
+  gw::FrameView frame;
+  ASSERT_TRUE(frame.parse(actual, sizeof expected));
+  EXPECT_TRUE(gw::verify(frame, author, gateway, generation, scope, gw::ScopedHeader));
+  mesh::Packet exported;
+  ASSERT_TRUE(gw::prepareExport(exported, frame, gw::ScopedHeader, 2));
+  gw::appendExportHop(exported, gateway);
+  // Independently calculate the transport code from the stock payload.
+  SHA256 transport;
+  transport.resetHMAC(scope, sizeof scope);
+  const uint8_t type = PAYLOAD_TYPE_GRP_TXT;
+  transport.update(&type, 1);
+  transport.update(exported.payload, exported.payload_len);
+  transport.finalizeHMAC(scope, sizeof scope, exported.transport_codes, 2);
+  uint8_t serialized[27], expectedExport[27], hash[MAX_HASH_SIZE], expectedHash[MAX_HASH_SIZE];
+  ASSERT_TRUE(gw::decodeHex("1428ef00004129ac112a86ea8e52ee6a7481f9e218ad956e9e1c77",
+                            expectedExport, sizeof expectedExport));
+  ASSERT_EQ(sizeof serialized, exported.writeTo(serialized));
+  EXPECT_EQ(0, memcmp(serialized, expectedExport, sizeof serialized));
+  exported.calculatePacketHash(hash);
+  ASSERT_TRUE(gw::decodeHex("ca2f436b42457960", expectedHash, sizeof expectedHash));
+  EXPECT_EQ(0, memcmp(hash, expectedHash, sizeof hash));
+  EXPECT_FALSE(gw::verify(frame, author, author, generation, scope, gw::ScopedHeader));
+  EXPECT_FALSE(gw::verify(frame, gateway, gateway, generation, scope, gw::ScopedHeader));
+  EXPECT_FALSE(gw::verify(frame, author, gateway, generation, scope, gw::UnscopedHeader));
+  scope[0] ^= 1;
+  EXPECT_FALSE(gw::verify(frame, author, gateway, generation, scope, gw::ScopedHeader));
+  scope[0] ^= 1;
+  actual[gw::PrefixSize] ^= 1;
+  EXPECT_FALSE(gw::verify(frame, author, gateway, generation, scope, gw::ScopedHeader));
+  EXPECT_FALSE(frame.parse(actual, sizeof expected - 1));
+  EXPECT_FALSE(frame.parse(actual, sizeof expected + 1));
+  actual[2] = 1;
+  EXPECT_FALSE(frame.parse(actual, sizeof expected));
+
+  uint8_t maxBody[gw::MaxBody]{42};
+  memset(scope, 0, sizeof scope);
+  ASSERT_EQ(gw::MaxWire, gw::encode(actual, sizeof actual, author, gateway,
+                                  generation, scope, gw::UnscopedHeader, UINT32_MAX,
+                                  maxBody, sizeof maxBody));
+  ASSERT_TRUE(frame.parse(actual, sizeof actual));
+  EXPECT_EQ(UINT32_MAX, frame.counter());
+  EXPECT_TRUE(gw::verify(frame, author, gateway, generation, scope, gw::UnscopedHeader));
+}
+
+TEST(ProtectedGateway, PrivateUtf8SurvivesUnscopedExport) {
+  namespace gw = mesh::protected_gateway;
+  TestRandom rng;
+  mesh::LocalIdentity author(&rng), gateway(&rng);
+  uint8_t key[32]{}, generation[16], unscoped[16]{};
+  rng.random(key, 16);
+  rng.random(generation, sizeof generation);
+  uint8_t plain[165]{42, 0, 0, 0, 0};
+  const char prefix[] = u8"Wio: Žinutė";
+  memcpy(plain + 5, prefix, sizeof prefix - 1);
+  memset(plain + 5 + sizeof prefix - 1, 'x', sizeof plain - 5 - (sizeof prefix - 1));
+  uint8_t body[gw::MaxBody];
+  mesh::Utils::sha256(body, 1, key, sizeof key);
+  ASSERT_EQ(sizeof body - 1, mesh::Utils::encryptThenMAC(key, body + 1, plain, sizeof plain));
+  uint8_t wire[gw::MaxWire];
+  ASSERT_EQ(sizeof wire, gw::encode(wire, sizeof wire, author, gateway,
+                                   generation, unscoped, gw::UnscopedHeader, 33, body, sizeof body));
+  gw::FrameView frame;
+  ASSERT_TRUE(frame.parse(wire, sizeof wire));
+  EXPECT_TRUE(gw::verify(frame, author, gateway, generation, unscoped, gw::UnscopedHeader));
+
+  mesh::Packet out;
+  ASSERT_TRUE(gw::prepareExport(out, frame, gw::UnscopedHeader, 3));
+  gw::appendExportHop(out, gateway);
+  EXPECT_EQ(1, out.getPathHashCount());
+  EXPECT_EQ(3, out.getPathHashSize());
+  EXPECT_FALSE(out.hasTransportCodes());
+  EXPECT_EQ(0, memcmp(out.path, gateway.pub_key, 3));
+  uint8_t decoded[176];
+  ASSERT_EQ(sizeof decoded, mesh::Utils::MACThenDecrypt(key, decoded, out.payload + 1, out.payload_len - 1));
+  EXPECT_EQ(0, memcmp(decoded, plain, sizeof plain));
+  wire[3] ^= 0x80;  // A forged lookup reference cannot choose a different key.
+  EXPECT_FALSE(gw::verify(frame, author, gateway, generation, unscoped, gw::UnscopedHeader));
+  wire[1] |= 1;
+  EXPECT_FALSE(frame.parse(wire, sizeof wire));
+}
+
+TEST(ProtectedGateway, BindingRequiresCurrentLocalClientAllow) {
+  namespace gw = mesh::protected_gateway;
+  TestRandom rng;
+  mesh::LocalIdentity repeater(&rng), client(&rng);
+  MockFS fs;
+  RuleStore rules;
+  rules.begin(&fs, repeater);
+  char key[PUB_KEY_SIZE * 2 + 1];
+  mesh::Utils::toHex(key, client.pub_key, PUB_KEY_SIZE);
+  const auto allowCmd = std::string("add allow client ") + key + " local";
+  const auto result = command(rules, repeater, rng, allowCmd);
+  ASSERT_EQ("OK ", result.substr(0, 3));
+  const auto id = result.substr(3);
+  uint8_t binding[RuleStore::IdSize];
+  ASSERT_TRUE(gw::decodeHex(id.c_str(), binding, sizeof binding));
+  ASSERT_NE(nullptr, rules.activeLocalClientAllow(binding));
+  EXPECT_EQ(RuleStore::Allowed, rules.decide(RuleStore::Client, client.pub_key));
+  const auto deny = command(rules, repeater, rng, std::string("add deny client ") + key + " local");
+  ASSERT_EQ("OK ", deny.substr(0, 3));
+  EXPECT_NE(nullptr, rules.activeLocalClientAllow(binding));
+  EXPECT_EQ(RuleStore::Denied, rules.decide(RuleStore::Client, client.pub_key));
+  ASSERT_EQ("OK", command(rules, repeater, rng, "delete " + deny.substr(3)));
+  ASSERT_EQ("OK", command(rules, repeater, rng, "delete " + id));
+  RuleStore reboot;
+  reboot.begin(&fs, repeater);
+  EXPECT_EQ(nullptr, reboot.activeLocalClientAllow(binding));
+  const auto replacement = command(reboot, repeater, rng, allowCmd);
+  ASSERT_EQ("OK ", replacement.substr(0, 3));
+  EXPECT_NE(id, replacement.substr(3));
+  EXPECT_EQ(nullptr, reboot.activeLocalClientAllow(binding));
+}
+
+TEST(ProtectedGateway, DurableCounterAndInterruptedCommit) {
+  namespace gw = mesh::protected_gateway;
+  uint32_t reservedThrough = UINT32_MAX - 32;
+  ASSERT_TRUE(gw::reserveCounterBlock(reservedThrough));
+  EXPECT_EQ(UINT32_MAX, reservedThrough);
+  EXPECT_FALSE(gw::reserveCounterBlock(reservedThrough));
+  struct Counter { uint32_t high; };
+  MockFS fs;
+  TestRandom rng;
+  mesh::LocalIdentity owner(&rng), other(&rng);
+  gw::Store<Counter> store;
+  store.begin(&fs, owner);
+  ASSERT_TRUE(store.commit({32}, owner));
+  ASSERT_TRUE(store.commit({64}, owner));
+  gw::Store<Counter> rebooted;
+  rebooted.begin(&fs, owner);
+  ASSERT_TRUE(rebooted.healthy(owner));
+  EXPECT_EQ(64u, rebooted.state().high);
+  fs.fail_rename = true;
+  EXPECT_FALSE(rebooted.commit({96}, owner));
+  gw::Store<Counter> interrupted;
+  interrupted.begin(&fs, owner);
+  EXPECT_FALSE(interrupted.healthy(owner));
+  fs.fail_rename = false;
+  ASSERT_TRUE(interrupted.recover(owner, {0}));
+  EXPECT_TRUE(interrupted.healthy(owner));
+  fs.files["/gw.recover"] = "interrupted";
+  rebooted.begin(&fs, owner);
+  EXPECT_FALSE(rebooted.healthy(owner));
+  ASSERT_TRUE(rebooted.recover(owner, {0}));
+  EXPECT_FALSE(fs.exists("/gw.recover"));
+  rebooted.begin(&fs, other);
+  EXPECT_FALSE(rebooted.healthy(other));
 }
 
 int main(int argc, char** argv) {

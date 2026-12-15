@@ -34,6 +34,11 @@ class VersionTests(unittest.TestCase):
 
 
 class IntegrityTests(unittest.TestCase):
+    def test_alpha_requires_every_target(self):
+        with patch.object(release, "firmware_targets", return_value=["one", "two"]):
+            with self.assertRaisesRegex(ValueError, "complete standard suite"):
+                release.build_manifest(None, "v0.1.0-alpha.1", "", "suite", ["one"])
+
     def test_build_manifest_and_corrupt_file(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)

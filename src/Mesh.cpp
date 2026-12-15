@@ -39,7 +39,7 @@ int Mesh::searchChannelsByHash(const uint8_t* hash, GroupChannel channels[], int
 }
 
 DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
-#ifdef MESHCORE_PUBLIC_PILOT
+#if defined(MESHCORE_PUBLIC_PILOT) || defined(MESHCORE_PROTECTED_GATEWAY) || defined(MESHCORE_AUTH_FLOOD)
   if (pkt->getPayloadVer() != PAYLOAD_VER_1) return ACTION_RELEASE;
 #endif
   if (pkt->isRouteDirect() && pkt->getPayloadType() == PAYLOAD_TYPE_TRACE) {
@@ -583,7 +583,7 @@ Packet* Mesh::createMultiAck(const uint8_t* ack, uint8_t len, uint8_t remaining)
 }
 
 Packet* Mesh::createRawData(const uint8_t* data, size_t len) {
-  if (len > sizeof(Packet::payload)) return NULL;  // invalid arg
+  if (len > MAX_PACKET_PAYLOAD) return NULL;  // invalid arg
 
   Packet* packet = obtainNewPacket();
   if (packet == NULL) {
@@ -615,7 +615,7 @@ Packet* Mesh::createTrace(uint32_t tag, uint32_t auth_code, uint8_t flags) {
 }
 
 Packet* Mesh::createControlData(const uint8_t* data, size_t len) {
-  if (len > sizeof(Packet::payload)) return NULL;  // invalid arg
+  if (len > MAX_PACKET_PAYLOAD) return NULL;  // invalid arg
 
   Packet* packet = obtainNewPacket();
   if (packet == NULL) {

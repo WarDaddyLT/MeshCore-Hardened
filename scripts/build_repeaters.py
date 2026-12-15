@@ -87,6 +87,19 @@ def check_builds(targets, destination):
     return 0 if passed == len(targets) else 1
 
 
+def verify_standard_image(target, elf):
+    if target in PILOT_TARGETS:
+        return
+    image = elf.read_bytes()
+    if b"Err - invalid auth command or state" not in image:
+        raise ValueError(f"{target} is missing the signed multihop command handler")
+    if target in ("WioTrackerL1_companion_radio_ble", "WioTrackerL1_companion_radio_usb"):
+        source = (ROOT / "src/helpers/ui/HardenedSplash.h").read_text()
+        logo = bytes.fromhex("".join(re.findall(r"0x([0-9a-fA-F]{2})", source)))
+        if len(logo) != 704 or logo not in image:
+            raise ValueError("OLED firmware is missing the Hardened shield and wordmark")
+
+
 def build_package(targets, version, destination):
     build_dir = ROOT / ".pio" / "repeater-release-build"
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -108,6 +121,7 @@ def build_package(targets, version, destination):
             stage = Path(temp) / "firmware"
             env = dict(
                 os.environ,
+                DISABLE_DEBUG="1",
                 FIRMWARE_OUTPUT_DIR=str(stage),
                 FIRMWARE_VERSION=version,
                 FIRMWARE_BUILD_REVISION=revision,
@@ -119,6 +133,8 @@ def build_package(targets, version, destination):
             print(f"Building {len(targets)} firmware targets for {version}-{revision}", flush=True)
             subprocess.run([*BUILD, "build-firmware", *targets], cwd=ROOT, env=env, check=True)
 
+            for target in targets:
+                verify_standard_image(target, build_dir / target / "firmware.elf")
             files = sorted(stage.iterdir())
             missing = [
                 target for target in targets

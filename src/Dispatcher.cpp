@@ -1,4 +1,10 @@
 #include "Dispatcher.h"
+#ifdef MESHCORE_AUTH_FLOOD
+#include <helpers/AuthFloodFrame.h>
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+#include <helpers/ProtectedGatewayFrame.h>
+#endif
 #ifdef MESHCORE_PUBLIC_PILOT
 #include <helpers/AuthenticatedPublicSession.h>
 #endif
@@ -121,7 +127,16 @@ void Dispatcher::loop() {
       MESH_DEBUG_PRINTLN("%s Dispatcher::loop(): WARNING: outbound packed send timed out!", getLogDateTime());
 
       _radio->onSendFinished();
-      logTxFail(outbound, 2 + outbound->getPathByteLen() + outbound->payload_len);
+#ifdef MESHCORE_AUTH_FLOOD
+      // The radio accepted the frame. A missing completion IRQ does not
+      // mean it was silent. Charge estimated airtime without claiming TX.
+      if (outbound->auth_job) {
+        updateTxBudget();
+        const auto cost = _radio->getEstAirtimeFor(outbound->getRawLength());
+        tx_budget_ms = cost < tx_budget_ms ? tx_budget_ms - cost : 0;
+      }
+#endif
+      logTxFail(outbound, outbound->getRawLength());
 
       releasePacket(outbound);  // return to pool
       outbound = NULL;
@@ -154,6 +169,22 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
   int i = 0;
 
   pkt->header = raw[i++];
+  pkt->received_over_radio = false;
+#ifdef MESHCORE_AUTH_FLOOD
+  pkt->auth_job = 0;
+  bool signedFlood = f1::header(pkt->header);
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  pkt->gateway_binding = 0;
+  protected_gateway::FrameView gateway;
+  if (gateway.parse(raw, len)) {
+    pkt->path_len = raw[1];
+    pkt->payload_len = len - 2;
+    memcpy(pkt->payload, raw + 2, pkt->payload_len);
+    pkt->transport_codes[0] = pkt->transport_codes[1] = 0;
+    return true;
+  }
+#endif
 #ifdef MESHCORE_PUBLIC_PILOT
   namespace pilot = authenticated_public;
   if (pkt->header == pilot::TextHeader || pkt->header == pilot::ControlHeader) {
@@ -171,7 +202,11 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
     return true;
   }
 #endif
-  if (pkt->getPayloadVer() > PAYLOAD_VER_1) {
+  if (pkt->getPayloadVer() > PAYLOAD_VER_1
+#ifdef MESHCORE_AUTH_FLOOD
+      && !signedFlood
+#endif
+      ) {
     MESH_DEBUG_PRINTLN("%s Dispatcher::checkRecv(): unsupported packet version", getLogDateTime());
     return false;
   }
@@ -200,6 +235,13 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
   memcpy(pkt->path, &raw[i], path_byte_len); i += path_byte_len;
 
   pkt->payload_len = len - i;  // payload is remainder
+#ifdef MESHCORE_AUTH_FLOOD
+  if (signedFlood) {
+    if (pkt->payload_len > sizeof pkt->payload) return false;
+    memcpy(pkt->payload,raw+i,pkt->payload_len);
+    return f1::valid(*pkt);
+  }
+#endif
   if (pkt->payload_len > MAX_PACKET_PAYLOAD) {
     MESH_DEBUG_PRINTLN("%s Dispatcher::checkRecv(): packet payload too big, payload_len=%d", getLogDateTime(), (uint32_t)pkt->payload_len);
     return false;
@@ -343,6 +385,31 @@ void Dispatcher::checkSend() {
 
   outbound = _mgr->getNextOutbound(_ms->getMillis());
   if (outbound) {
+#ifdef MESHCORE_AUTH_FLOOD
+    if ((outbound->auth_job || f1::header(outbound->header)) && !permitAuthTransmit(*outbound)) {
+      logTxFail(outbound,outbound->getRawLength());
+      releasePacket(outbound);
+      outbound = nullptr;
+      return;
+    }
+    // The ordinary queue threshold is only half a maximum frame. Require
+    // full credit before spending any F1 category budget, including exports.
+    if (outbound->auth_job &&
+        (tx_budget_ms < _radio->getEstAirtimeFor(outbound->getRawLength()) ||
+         deferAuthTransmit(*outbound))) {
+      // The dequeue above freed one slot. Keep management traffic schedulable.
+      _mgr->queueOutbound(outbound,1,futureMillis(1000));
+      outbound = nullptr;
+      return;
+    }
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+    if (!permitGatewayTransmit(*outbound)) {
+      releasePacket(outbound);
+      outbound = nullptr;
+      return;
+    }
+#endif
     int len = 0;
     uint8_t raw[MAX_TRANS_UNIT];
 
@@ -396,6 +463,12 @@ Packet* Dispatcher::obtainNewPacket() {
     _err_flags |= ERR_EVENT_FULL;
   } else {
     pkt->payload_len = pkt->path_len = 0;
+#ifdef MESHCORE_AUTH_FLOOD
+    pkt->auth_job = 0;
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+    pkt->gateway_binding = 0;
+#endif
     pkt->_snr = 0;
   }
   return pkt;
@@ -407,6 +480,12 @@ void Dispatcher::releasePacket(Packet* packet) {
 
 void Dispatcher::sendPacket(Packet* packet, uint8_t priority, uint32_t delay_millis) {
   size_t maxPayload = MAX_PACKET_PAYLOAD;
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  if (packet->header == protected_gateway::Header && packet->path_len == protected_gateway::Path
+      && packet->payload_len >= 1 && packet->payload[0] == protected_gateway::Stage) {
+    maxPayload = protected_gateway::MaxWire - 2;
+  }
+#endif
 #ifdef MESHCORE_PUBLIC_PILOT
   if (packet->header == authenticated_public::TextHeader
       || packet->header == authenticated_public::ControlHeader) maxPayload = sizeof packet->payload;

@@ -12,13 +12,13 @@ on:
         description: Independent project version that matches the candidate
         type: string
         required: true
-        default: v0.1.0-prealpha.1
+        default: v0.1.0-alpha.1
       candidate_run:
         description: Successful Build release candidate run ID
         type: string
         required: true
       evidence:
-        description: HTTPS link to exact-candidate validation (required from alpha)
+        description: HTTPS candidate run or validation report (required from alpha)
         type: string
       inventory_reviewed:
         description: I reviewed the candidate inventory, checksums and validation coverage

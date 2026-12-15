@@ -1,5 +1,7 @@
 # What MeshCore Hardened changes
 
+For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+
 MeshCore Hardened starts with the [pinned SaveMeshcore snapshot](source-baseline.md) and builds on the stock MeshCore repeater. This inventory covers the firmware and operator-visible differences, including experimental capabilities. The [operator guide](operator-guide.md) provides setup, exact commands, and verification examples for each feature.
 
 ## Stock MeshCore foundation
@@ -86,7 +88,7 @@ flowchart LR
 - **The lab uses a private channel.** The `0x11` body marker identifies the pilot profile. The bench sender encrypts with the configured private channel secret and explicitly refuses the stock Public key. Repeaters can verify the author over the ciphertext. The receiving pilot companion also needs the channel secret. The repeater’s Public filter blocks this pilot profile even when the lab channel uses a private secret.
 - **Current limits.** The pilot uses one temporary author binding per run, volatile author counters, and fresh local scope. There is no automatic downgrade into stock group traffic. The durable author roster, persistent replay floor, authenticated direct messaging, and additional authenticated packet classes remain future work. Standard legacy group traffic is still available in Normal.
 
-[Byte layout and signed inputs](authenticated-public-wire-format.md) · [Current enrollment and proposed replay storage](authenticated-public-enrollment.md) · [Trust boundaries and validation plan](authenticated-messaging-plan.md)
+[Byte layout and signed inputs](authenticated-public-wire-format.md) · [Current enrollment and proposed replay storage](authenticated-public-enrollment.md) · [Signed multihop and its trust boundaries](authenticated-flood.md)
 
 ### Post-Alpha management control allocations
 

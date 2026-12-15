@@ -5,7 +5,7 @@ Hardened uses its own `vMAJOR.MINOR.PATCH` version and three GitHub tag series. 
 | Stage | Example | GitHub prerelease | Intended use |
 | --- | --- | --- | --- |
 | Pre-alpha | `v0.1.0-prealpha.1`, `v0.1.0-prealpha.2` | Yes | Early builds with explicit test coverage and limitations |
-| Alpha | `v0.1.0-alpha.1` | Yes | First integrated candidate after required host and radio validation |
+| Alpha | `v0.1.0-alpha.1` | Yes | Community field testing after full suite packaging and review |
 | Beta | `v0.1.0-beta.1` | Yes | Broader usage and compatibility validation |
 | Release candidate | `v0.1.0-rc.1` | Yes | Candidate for stable publication |
 | Stable | `v0.1.0` | No | Accepted build after the RC gate |
@@ -14,6 +14,6 @@ Each category starts at exactly `v0.1.0-prealpha.1`. Its published releases dete
 
 GitHub publishes prereleases with Latest disabled. The most recently published stable category release becomes the repository-wide Latest. Candidate and nightly labels are separate from release tags. For example, `v0.1.0-dev` is a development build label.
 
-[Upstream metadata](../../.github/release-upstream.json) records the MeshCore baseline and the imported SaveMeshcore snapshot. Update that file and the [source baseline](../hardened/source-baseline.md) in the same reviewed change when the baseline changes. The independent tag and image version continue on Hardened’s own release series.
+[Upstream metadata](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/.github/release-upstream.json) records the MeshCore baseline and the imported SaveMeshcore snapshot. Update that file and the [source baseline](../hardened/source-baseline.md) in the same reviewed change when the baseline changes. The independent tag and image version continue on Hardened’s own release series.
 
 The historical [Hardened RC1](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/tag/v1.18.0-hardened-alpha-rc1) and upstream-style tags stay as published. Their tags do not advance the new lifecycle.

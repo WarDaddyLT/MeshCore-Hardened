@@ -1,5 +1,7 @@
 # Packet Format
 
+[Community Alpha](hardened/f1-review.md) includes opt-in [signed multihop](hardened/authenticated-flood.md). The companion still uses normal channel-text commands. Author verification requires the signed radio profile and an enrolled key.
+
 This reference describes the standard MeshCore radio envelope and version-one packet format used by the checked-out firmware. Dedicated builds also recognize the [authenticated Public pilot](hardened/authenticated-public-wire-format.md) headers.
 
 - `0xYY` indicates `YY` in hex notation.

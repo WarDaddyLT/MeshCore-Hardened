@@ -1,6 +1,9 @@
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
 #include "MyMesh.h"
+#ifdef MESHCORE_AUTH_FLOOD
+#include <helpers/AuthFloodBoot.h>
+#endif
 
 // Believe it or not, this std C function is busted on some platforms!
 static uint32_t _atoi(const char* sp) {
@@ -158,9 +161,16 @@ void setup() {
   fast_rng.begin(radio_driver.getRngSeed());
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::mountInternal();
+#else
   InternalFS.begin();
+#endif
   #if defined(QSPIFLASH)
     if (!QSPIFlash.begin()) {
+#ifdef MESHCORE_AUTH_FLOOD
+      mesh::f1::storageHold();
+#endif
       // debug output might not be available at this point, might be too early. maybe should fall back to InternalFS here?
       MESH_DEBUG_PRINTLN("CustomLFS_QSPIFlash: failed to initialize");
     } else {
@@ -171,14 +181,28 @@ void setup() {
       ExtraFS.begin();
   #endif
   #endif
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::finishMount();
+#endif
   store.begin();
   the_mesh.begin();
 #elif defined(RP2040_PLATFORM)
+#ifdef MESHCORE_AUTH_FLOOD
+  LittleFS.setConfig(LittleFSConfig().setAutoFormat(false));
+  if (!LittleFS.begin())
+    mesh::f1::initializeEmpty([] { return LittleFS.format() && LittleFS.begin(); });
+#else
   LittleFS.begin();
+#endif
   store.begin();
   the_mesh.begin();
 #elif defined(ESP32)
+#ifdef MESHCORE_AUTH_FLOOD
+  if (!SPIFFS.begin(false))
+    mesh::f1::initializeEmpty([] { return SPIFFS.format() && SPIFFS.begin(false); });
+#else
   SPIFFS.begin(true);
+#endif
   store.begin();
   the_mesh.begin();
 #else

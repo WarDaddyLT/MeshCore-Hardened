@@ -1,0 +1,5 @@
+alias,role,network_hex,scope,public_key_hex,generation_hex,required_at,rule_subject
+WIO_A,client,<N>,#bench,<A_PK>,<A_G>,RAK|SOLAR|WIO_A|WIO_B,client
+WIO_B,client,<N>,#bench,<B_PK>,<B_G>,RAK|SOLAR|WIO_A|WIO_B,client
+RAK,repeater,<N>,#bench,<RAK_PK>,<RAK_G>,RAK|SOLAR|WIO_A|WIO_B,repeater
+SOLAR,repeater,<N>,#bench,<SOLAR_PK>,<SOLAR_G>,RAK|SOLAR|WIO_A|WIO_B,repeater

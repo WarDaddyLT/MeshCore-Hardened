@@ -1,5 +1,7 @@
 # MeshCore Hardened operator guide
 
+For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+
 This guide shows how to set up a repeater and companion radios, then configure each Hardened feature. Commands marked **pilot** or **post-Alpha** apply only to those workflows. Start with a standard repeater image and local policy for ordinary operation.
 
 Replace angle-bracket placeholders with your own values. A full MeshCore public key has 64 hex characters. A private channel or policy key has 32 hex characters. Keep private keys and passwords out of logs and shared command lists.

@@ -1,5 +1,7 @@
 # Firmware catalog
 
+For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+
 The standard firmware suite covers every PlatformIO target configured for these four roles. Pick the exact board and role. Some hardware variants expose a subset of roles. The four-device bench validates a narrower set of hardware and workflows, with results listed separately.
 
 *Choose the firmware role first, then match the exact board and hardware variant.*

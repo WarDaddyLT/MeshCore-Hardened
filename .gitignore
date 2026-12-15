@@ -21,3 +21,6 @@ platformio.local.ini
 # Hardware bench identities and Python bytecode
 hil_config.local.json
 __pycache__/
+
+# Local development briefs and review notes
+/.working/

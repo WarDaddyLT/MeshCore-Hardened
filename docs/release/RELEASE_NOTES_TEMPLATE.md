@@ -24,6 +24,10 @@ Fixed issues appear under **Fixed issues** when merged pull requests carry the `
 
 $changes
 
+## Signed multihop
+
+Standard builds include opt-in [signed channel text](https://github.com/$repo/blob/$commit/docs/hardened/authenticated-flood.md). Check the [field guide](https://github.com/$repo/blob/$commit/docs/hardened/f1-review.md) before upgrading. Keep existing data volumes and record the original public identity. Compilation and package verification do not establish radio or Android compatibility.
+
 ## Known issues
 
 $known_issues

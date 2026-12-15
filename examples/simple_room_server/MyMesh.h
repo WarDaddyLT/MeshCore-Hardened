@@ -2,6 +2,9 @@
 
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
+#ifdef MESHCORE_AUTH_FLOOD
+#include <helpers/AuthFlood.h>
+#endif
 
 #if defined(NRF52_PLATFORM)
   #include <InternalFileSystem.h>
@@ -91,6 +94,13 @@ struct PostInfo {
 
 class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   FILESYSTEM* _fs;
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::Service _auth;
+  bool authScope(const char* name, TransportKey& key);
+  bool authReady(TransportKey& key);
+  bool permitAuthTransmit(const mesh::Packet& p) override;
+  void receiveAuth(const mesh::Packet& p);
+#endif
   uint32_t last_millis;
   uint64_t uptime_millis;
   unsigned long next_local_advert, next_flood_advert;
@@ -178,6 +188,9 @@ public:
   MyMesh(mesh::MainBoard& board, mesh::Radio& radio, mesh::MillisecondClock& ms, mesh::RNG& rng, mesh::RTCClock& rtc, mesh::MeshTables& tables);
 
   void begin(FILESYSTEM* fs);
+#ifdef MESHCORE_AUTH_FLOOD
+  void authCommand(const char* args, char* reply);
+#endif
   void addSystemPost(const char* postData);
 
   const char* getFirmwareVer() override { return FIRMWARE_VERSION; }

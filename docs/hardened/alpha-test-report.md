@@ -1,5 +1,7 @@
 # Alpha test report
 
+For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+
 **Status on 30 November 2026.** The agreed 16-case [matrix](physical-test-matrix.md) has passing coverage across earlier task builds. The integrated-image bench run was stopped after C1, R1, and R2 passed. Exact-image Alpha acceptance remains open. See [MSHCHRD-92](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/92) and [MSHCHRD-29](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29).
 
 ## Integrated candidate
@@ -65,6 +67,6 @@ flowchart LR
 | C7 | **PASS** for physical admission and reboot persistence on `0879386`, run `06a01635527e4775bc7b667a2203c256`. The replacement was refused without approval in Protected and Locked, and approved Protected probation started at zero. Native checks passed at 24, 48, and 72 hours. Optional physical elapsed-time samples were not run. [Evidence](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/121) |
 | Preflight after the OLED cable swap | **PASS.** All four USB endpoints responded with their pinned identities. |
 
-The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the passing run and report checksum. The [implementation plan](implementation-plan.md) records the earlier candidate mode results and image hashes.
+The [pilot pull request](https://github.com/WarDaddyLT/MeshCore-Hardened/pull/113) records the historical run and report checksum.
 
 See the [GitHub test evidence index](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/92#issuecomment-7265274028) for links to the individual result discussions and the [unit-test workflow](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/run-unit-tests.yml) for CI history.

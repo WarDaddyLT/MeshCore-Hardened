@@ -1,5 +1,7 @@
 # Frequently Asked Questions
 
+[Community Alpha](hardened/f1-review.md) includes opt-in [signed multihop](hardened/authenticated-flood.md). The companion still uses normal channel-text commands. Author verification requires the signed radio profile and an enrolled key.
+
 These general MeshCore answers apply to the inherited networking model. For Hardened-specific configuration and interoperability, see [Hardened repeater CLI](hardened/hardened-repeater-cli.md), [enforced settings](hardened/repeater_filter_cli.md), and the [Alpha test report](hardened/alpha-test-report.md).
 
 - [Frequently Asked Questions](#frequently-asked-questions)

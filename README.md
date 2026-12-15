@@ -1,5 +1,9 @@
 # MeshCore Hardened
 
+**Community Alpha · v0.1.0-alpha.1** · [Install and field-test](docs/hardened/f1-review.md) · [Configure signed multihop](docs/hardened/authenticated-flood.md)
+
+Every standard release role includes opt-in signed channel text. Bluetooth and USB companions sign and verify, repeaters apply local forwarding rules, and enrolled room servers can relay signed frames. Hardware coverage varies by target.
+
 ![MeshCore Hardened project vision showing selective forwarding, private administration, and trusted repeaters.](docs/hardened/_assets/MeshCore%20Hardened%20Network%20Infographic.png)
 
 *Project vision. First Alpha uses local policy and the authorized repeater CLI. The illustrated admin room is experimental and read-only, and policy sync is post-Alpha.*
@@ -96,9 +100,9 @@ Hardened enforces these decisions on repeaters you manage. Direct RF reception a
 
 **Ordinary traffic keeps the stock MeshCore wire format.** A repeater can tie a signed advert to a public key, but ordinary stock group text and data carry no verifiable individual sender key. Use channel, type, or category controls for that traffic. Protected and Locked drop unattributable transit, including ordinary group text on private channels.
 
-**Authenticated group text is a separate pilot profile.** Dedicated repeater and companion builds sign the original group-text body and authenticate each directed handoff. The receiving pilot companion verifies the author and the final repeater link before delivery. The pilot uses version-two frames, fresh per-run scope, and temporary key bindings. See the [messaging changes](docs/hardened/meshcore-differences.md#messaging-and-protocol-changes) and [wire format](docs/hardened/authenticated-public-wire-format.md).
+**The earlier directed Public pilot is separate from signed multihop.** Dedicated repeater and companion builds sign the original group-text body and authenticate each directed handoff. The receiving pilot companion verifies the author and the final repeater link before delivery. The pilot uses version-two frames, fresh per-run scope, and temporary key bindings. See the [messaging changes](docs/hardened/meshcore-differences.md#messaging-and-protocol-changes) and [wire format](docs/hardened/authenticated-public-wire-format.md).
 
-## Bench results
+## Earlier bench results
 
 The isolated LoRa bench uses a RAK 1W and ThinkNode M5 as repeaters, plus two companions. The report records firmware hashes, route evidence, and results by mode.
 
