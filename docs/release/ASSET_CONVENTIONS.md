@@ -28,7 +28,7 @@ For example, the new naming yields `ThinkNode_M5_Repeater-v0.1.0-prealpha.1-abcd
 
 The short SHA is a Git abbreviation of the full Hardened source commit and has at least seven hexadecimal characters. The version string includes its leading v and complete prerelease suffix. The packager emits each file in its actual format. An extension change cannot convert firmware between formats.
 
-The [build guide](../../RELEASE.md) gives hardware-specific packaging details. Build coverage and hardware validation are recorded separately. Keep the compatibility information and limitations in the reviewed evidence and the release notes.
+The [build guide](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md) gives hardware-specific packaging details. Build coverage and hardware validation are recorded separately. Keep the compatibility information and limitations in the reviewed evidence and the release notes.
 
 Each release includes `LICENSE.txt`, `LICENSE-ed25519.txt`, `SHA256SUMS.txt`, `release-manifest.json` and `RELEASE_NOTES.md` plus the reviewed [ASSET_INVENTORY.json](ASSET_INVENTORY.md). The checksum manifest lists every uploaded file except itself. The JSON manifest records the full Hardened source commit, upstream metadata, profile, target list, exact Actions run and attempt, archive digest and validation URL. GitHub’s built-in Source code downloads are generated from the tag and sit outside the uploaded-asset checksum list.
 

@@ -245,6 +245,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
   }
 }
 void MyMesh::logTx(mesh::Packet *pkt, int len) {
+#ifdef MESHCORE_AUTH_FLOOD
+  if (pkt->auth_job) { _auth.completed(*pkt, true); return; }
+#endif
   if (_logging) {
     File f = openAppend(PACKET_LOG_FILE);
     if (f) {
@@ -263,6 +266,9 @@ void MyMesh::logTx(mesh::Packet *pkt, int len) {
   }
 }
 void MyMesh::logTxFail(mesh::Packet *pkt, int len) {
+#ifdef MESHCORE_AUTH_FLOOD
+  if (pkt->auth_job) { _auth.completed(*pkt, false); return; }
+#endif
   if (_logging) {
     File f = openAppend(PACKET_LOG_FILE);
     if (f) {
@@ -307,6 +313,12 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
 }
 
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
+#ifdef MESHCORE_AUTH_FLOOD
+  if (mesh::f1::header(pkt->header)) {
+    if (pkt->received_over_radio) receiveAuth(*pkt);
+    return ACTION_RELEASE;
+  }
+#endif
   if (pkt->getRouteType() == ROUTE_TYPE_TRANSPORT_FLOOD) {
     recv_pkt_region = region_map.findMatch(pkt, REGION_DENY_FLOOD);
   } else if (pkt->getRouteType() == ROUTE_TYPE_FLOOD) {
@@ -696,6 +708,9 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
 void MyMesh::begin(FILESYSTEM *fs) {
   mesh::Mesh::begin();
   _fs = fs;
+#ifdef MESHCORE_AUTH_FLOOD
+  _auth.begin(fs, self_id);
+#endif
   // load persisted prefs
   _cli.loadPrefs(_fs);
 
@@ -1079,3 +1094,57 @@ void MyMesh::loop() {
   uptime_millis += now - last_millis;
   last_millis = now;
 }
+
+#ifdef MESHCORE_AUTH_FLOOD
+// Room posts retain their existing private protocol. Only explicitly enrolled
+// signed group frames can use this independent relay. No stock export.
+bool MyMesh::authScope(const char* name, TransportKey& key) {
+  key = {};
+  if (!strcmp(name, "*")) return !(region_map.getWildcard().flags & REGION_DENY_FLOOD);
+  auto* region = name[0] == '#' ? region_map.findByName(name) : nullptr;
+  return region && !(region->flags & REGION_DENY_FLOOD)
+      && region_map.getTransportKeysFor(*region, &key, 1) == 1 && !key.isNull();
+}
+
+bool MyMesh::authReady(TransportKey& key) {
+  const auto& c = _auth.config();
+  return _auth.store.healthy(self_id) && c.enabled && c.self(self_id, 'R') >= 0
+      && authScope(c.scope, key) && _prefs.flood_max && (!key.isNull() || _prefs.flood_max_unscoped);
+}
+
+void MyMesh::authCommand(const char* args, char* reply) {
+  TransportKey key;
+  _auth.command(args, reply, self_id, 'R', "locked", authReady(key), false, true,
+                [](const mesh::f1::Member&) { return true; },
+                [this](const char* name) { TransportKey k; return authScope(name, k); });
+}
+
+void MyMesh::receiveAuth(const mesh::Packet& p) {
+  TransportKey key;
+  if (!authReady(key)) { ++_auth.stats.denied; return; }
+  const auto& c = _auth.config();
+  auto* msg = _auth.receive(p, c, key, millis(), [](const mesh::f1::Member& m) { return m.active; });
+  if (!msg) return;
+  auto& inner = msg->inner;
+  if (mesh::isFloodHopLimitExceeded(&inner, _prefs.flood_max, _prefs.flood_max_unscoped,
+                                    _prefs.flood_max_advert)) return;
+  for (unsigned i = 0; i < inner.getPathByteLen(); i += inner.getPathHashSize())
+    if (self_id.isHashMatch(inner.path + i, inner.getPathHashSize())) return;
+  if (!msg->append(self_id)) return;
+  _auth.queue(*_mgr, *msg, self_id, c.self(self_id, 'R'), key, futureMillis(getRetransmitDelay(&p)),
+              0, false, [&](mesh::Packet*, unsigned staged) {
+                return staged + 1 < msg->fragments() || _auth.commit(self_id, *msg);
+              });
+}
+
+bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
+  TransportKey key;
+  const auto* job = _auth.pending(p);
+  if (!job || job->legacy || !authReady(key) || memcmp(key.key, job->scope.key, 16)) return false;
+  auto inner = job->inner;
+  if (!inner.getPathHashCount()) return false;
+  inner.setPathHashCount(inner.getPathHashCount() - 1);
+  return !mesh::isFloodHopLimitExceeded(&inner, _prefs.flood_max, _prefs.flood_max_unscoped,
+                                        _prefs.flood_max_advert);
+}
+#endif

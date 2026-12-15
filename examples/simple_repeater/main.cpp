@@ -2,6 +2,9 @@
 #include <Mesh.h>
 
 #include "MyMesh.h"
+#ifdef MESHCORE_AUTH_FLOOD
+#include <helpers/AuthFloodBoot.h>
+#endif
 
 #ifdef DISPLAY_CLASS
   #include "UITask.h"
@@ -69,22 +72,43 @@ void setup() {
 
   FILESYSTEM* fs;
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::mountInternal();
+#else
   InternalFS.begin();
+#endif
   fs = &InternalFS;
   IdentityStore store(InternalFS, "");
 #elif defined(ESP32)
+#ifdef MESHCORE_AUTH_FLOOD
+  if (!SPIFFS.begin(false))
+    mesh::f1::initializeEmpty([] { return SPIFFS.format() && SPIFFS.begin(false); });
+#else
   SPIFFS.begin(true);
+#endif
   fs = &SPIFFS;
   IdentityStore store(SPIFFS, "/identity");
 #elif defined(RP2040_PLATFORM)
+#ifdef MESHCORE_AUTH_FLOOD
+  LittleFS.setConfig(LittleFSConfig().setAutoFormat(false));
+  if (!LittleFS.begin())
+    mesh::f1::initializeEmpty([] { return LittleFS.format() && LittleFS.begin(); });
+#else
   LittleFS.begin();
+#endif
   fs = &LittleFS;
   IdentityStore store(LittleFS, "/identity");
   store.begin();
 #else
   #error "need to define filesystem"
 #endif
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::finishMount();
+#endif
   if (!store.load("_main", the_mesh.self_id)) {
+#ifdef MESHCORE_AUTH_FLOOD
+    if (mesh::f1::provisioned(*fs)) mesh::f1::storageHold();
+#endif
     MESH_DEBUG_PRINTLN("Generating new keypair");
     the_mesh.self_id = radio_new_identity();   // create new random identity
     int count = 0;
@@ -92,6 +116,10 @@ void setup() {
       the_mesh.self_id = radio_new_identity(); count++;
     }
     store.save("_main", the_mesh.self_id);
+#ifdef MESHCORE_AUTH_FLOOD
+    mesh::LocalIdentity readback;
+    if (!store.load("_main",readback) || !the_mesh.self_id.matches(readback)) mesh::f1::storageHold();
+#endif
   }
 
   Serial.print("Repeater ID: ");
@@ -134,6 +162,16 @@ void loop() {
   }
   while (Serial.available() && len < sizeof(command)-1) {
     char c = Serial.read();
+#ifdef MESHCORE_AUTH_FLOOD
+    static bool overflow = false;
+    if (overflow || !c || (len == sizeof(command)-2 && c != '\r')) {
+      overflow = c != '\r';
+      if (!overflow) Serial.println("Err - invalid line");
+      command[0] = 0;
+      len = 0;
+      continue;
+    }
+#endif
     if (c != '\n') {
       command[len++] = c;
       command[len] = 0;
@@ -162,10 +200,10 @@ void loop() {
     reply[0] = 0;
 #ifdef ETHERNET_ENABLED
     if (!ethernet_handle_command(command, reply)) {
-      the_mesh.handleCommand(0, command, reply);
+      the_mesh.handleCommand(0, command, reply, nullptr, false, true);
     }
 #else
-    the_mesh.handleCommand(0, command, reply);  // NOTE: there is no sender_timestamp via serial!
+    the_mesh.handleCommand(0, command, reply, nullptr, false, true);  // NOTE: there is no sender_timestamp via serial!
 #endif
     if (reply[0]) {
       Serial.print("  -> "); Serial.println(reply);

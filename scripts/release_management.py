@@ -16,7 +16,7 @@ from time import sleep
 from urllib.parse import urlparse
 import zipfile
 
-from build_repeaters import CHECKSUMS, STANDARD_ROLE_MARKERS, write_checksums
+from build_repeaters import CHECKSUMS, STANDARD_ROLE_MARKERS, firmware_targets, write_checksums
 from release_inventory import FIRMWARE_INVENTORY, category_counts, firmware_inventory, inventory_summary
 from upload_release_firmware import upload
 
@@ -129,6 +129,8 @@ def local_assets(directory, sums):
 
 
 def build_manifest(directory, version, commit, profile, targets):
+    if version == "v0.1.0-alpha.1" and (profile != "suite" or sorted(targets) != firmware_targets("suite")):
+        raise ValueError("Community Alpha requires the complete standard suite from one commit.")
     sums = read_checksums(directory)
     upstream = json.loads((ROOT / ".github/release-upstream.json").read_text())
     output = subprocess.check_output(["bash", "build.sh", "get-firmware-platforms", *targets], cwd=ROOT, text=True)
@@ -262,8 +264,11 @@ def notes_for(repo, version, previous, manifest, inventory):
         request["previous_tag_name"] = previous
     changes = api(repo, "releases/generate-notes", method="POST", data=request)["body"]
     evidence = manifest["evidence"]
-    validation = (f"[Exact-candidate validation report]({evidence})" if evidence
+    validation = (f"[Candidate build and validation evidence]({evidence})" if evidence
                   else "Hardware evidence was not supplied for this pre-alpha.")
+    if version == "v0.1.0-alpha.1":
+        validation += ("\n\nCommunity field test. RAK3401, SenseCAP Solar and official Android checks were "
+                       "waived for this Alpha. Hardware validation remains open.")
     catalog = f"https://github.com/{repo}/blob/{manifest['commit']}/docs/hardened/firmware-catalog.md"
     template = Template((ROOT / "docs/release/RELEASE_NOTES_TEMPLATE.md").read_text(encoding="utf-8"))
     return template.substitute(

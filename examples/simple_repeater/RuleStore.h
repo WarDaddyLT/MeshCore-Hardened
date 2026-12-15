@@ -129,6 +129,7 @@ public:
   bool relayAllowed(const uint8_t* key) const;
   bool setRelay(const uint8_t* key, bool allow);
   void describeAuthority(const uint8_t* key, const mesh::Identity& node, char* reply) const;
+  const Rule* activeLocalClientAllow(const uint8_t* id) const;
   const Rule* exportRule(size_t index) const;
   MergeResult mergeRule(Rule& rule, const uint8_t* fingerprint, const mesh::Identity& node,
                         const uint8_t* requiredOrigin = nullptr);

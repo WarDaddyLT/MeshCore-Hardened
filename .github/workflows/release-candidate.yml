@@ -7,7 +7,7 @@ on:
         description: Independent release version, including the leading v
         type: string
         required: true
-        default: v0.1.0-prealpha.1
+        default: v0.1.0-alpha.1
       profile:
         description: Firmware role, full standard suite, or isolated pilot
         type: choice
@@ -36,8 +36,19 @@ jobs:
       - name: Validate version
         env:
           VERSION: ${{ inputs.version }}
-        run: python3 scripts/release_management.py validate "$VERSION"
+          PROFILE: ${{ inputs.profile }}
+          REQUESTED: ${{ inputs.targets }}
+        run: |
+          python3 scripts/release_management.py validate "$VERSION"
+          if [[ "$VERSION" == v0.1.0-alpha.1 && ( "$PROFILE" != suite || -n "$REQUESTED" ) ]]; then
+            echo "Community Alpha requires suite with Targets blank. Use firmware-assets for individual builds."
+            exit 1
+          fi
       - uses: ./.github/actions/setup-build-environment
+      - name: Check compact Ed25519 and release packaging
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_compact_ed25519.py'
+          python3 -m unittest discover -s scripts -p 'test_release_management.py'
       - name: Plan build matrix
         id: plan
         env:

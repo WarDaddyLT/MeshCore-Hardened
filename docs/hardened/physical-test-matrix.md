@@ -1,5 +1,7 @@
 # Physical LoRa test matrix
 
+For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+
 This is the bench reference for First Alpha. Run the four link groups in **Normal**, **Protected**, and **Locked**. Record results for each build and mode. Keep the current evidence table separate from expected behavior.
 
 ## Four-device bench

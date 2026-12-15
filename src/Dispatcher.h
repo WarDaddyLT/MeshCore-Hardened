@@ -89,6 +89,9 @@ public:
   virtual Packet* allocNew() = 0;
   virtual void free(Packet* packet) = 0;
 
+#ifdef MESHCORE_AUTH_FLOOD
+  virtual bool queueBatch(Packet**, unsigned, uint8_t, uint32_t) { return false; }
+#endif
   virtual void queueOutbound(Packet* packet, uint8_t priority, uint32_t scheduled_for) = 0;
   virtual Packet* getNextOutbound(uint32_t now) = 0;    // by priority
   virtual int getOutboundCount(uint32_t now) const = 0;
@@ -164,6 +167,13 @@ protected:
   virtual void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) { }   // custom hook
 
   virtual void logRx(Packet* packet, int len, float score) { }   // hooks for custom logging
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  virtual bool permitGatewayTransmit(const Packet&) { return true; }
+#endif
+#ifdef MESHCORE_AUTH_FLOOD
+  virtual bool deferAuthTransmit(const Packet&) { return false; }
+  virtual bool permitAuthTransmit(const Packet&) { return false; }
+#endif
   virtual void logTx(Packet* packet, int len) { }
   virtual void logTxFail(Packet* packet, int len) { }
   virtual const char* getLogDateTime() { return ""; }

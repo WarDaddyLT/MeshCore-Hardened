@@ -1,16 +1,23 @@
-# Build and release MeshCore firmware
+# Build and release MeshCore Hardened
 
 ## First Alpha candidate
 
-For the historical [Alpha RC1 release](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/tag/v1.18.0-hardened-alpha-rc1), choose the exact board and role under **Assets** and verify that file using its published `FIRMWARE-SHA256SUMS.txt`.
+The maintainer selected `v0.1.0-alpha.1` for community field testing. Use **Build release candidate** on the reviewed main commit with **suite** and an empty target list. All 430 standard targets must compile with signed multihop, package successfully and pass inventory and checksum verification. The workflow rejects a reduced candidate. Use individual builds only for local testing.
 
-Build new candidates with **Build release candidate** on `main` using the next [independent Hardened version](docs/release/VERSIONING.md). Use the stable, repeatable [release procedure](docs/release/RELEASE_MANAGEMENT.md) and its [checklist](docs/release/RELEASE_CHECKLIST.md) after testing the exact artifact. The historical RC1 approval applies only to RC1.
+Use the successful candidate run URL as build evidence, link the [field guide](docs/hardened/f1-review.md) and identify untested devices in the release notes. The physical RAK3401, SenseCAP Solar and Android checks were waived for this version. Device validation continues in the community. The earlier four-device and directed Public pilot results describe other images. No exact-image hardware pass or production deployment is implied.
 
-The [Alpha release issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29) records the required physical validation. Before creating a GitHub Alpha release, record the firmware Git commit and SHA-256 of both installed repeater images in the local bench configuration, complete the four-device validation, and link the passing evidence from the issue.
+Use the same run for all three category drafts. Keep the GitHub prerelease flag and the existing publication approvals. See [release administration](docs/release/RELEASE_MANAGEMENT.md).
 
-First Alpha uses local policy entered and verified on each standalone repeater through the authorized admin CLI. Named subnets, subnet onboarding, automatic policy propagation, and remote applied-policy confirmation are post-Alpha. [Manual policy procedure](docs/hardened/hardened-repeater-cli.md#first-alpha-manual-policy)
+### Local OLED test package
 
-First Alpha also requires the authenticated Public pilot on the exact candidate. Record the pilot companion image hashes, two-repeater forwarding evidence, rejection after local revocation, and continued legitimate delivery. The stock ACTOR test and stock Normal compatibility checks remain required. [Pilot acceptance issue](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/92)
+```sh
+bash build.sh build-firmware-assets --profile companion-ble --version v0.1.0-alpha.1 \
+  --target WioTrackerL1_companion_radio_ble --output out/alpha-oled
+```
+
+See [installation and recovery](docs/hardened/f1-review.md) and [signed multihop setup](docs/hardened/authenticated-flood.md). Use a clean source revision for reproducible attribution.
+
+### Historical four-device evidence package
 
 Prepare the local bundle from the saved RAK 1W application DFU ZIP and ThinkNode M5 application BIN for the verified candidate.
 
@@ -45,8 +52,6 @@ An omitted `--target` in the local command builds every environment in the selec
 ## Standard release workflow
 
 Use the [release management procedure](docs/release/RELEASE_MANAGEMENT.md), [version lifecycle](docs/release/VERSIONING.md) and [approval checklist](docs/release/RELEASE_CHECKLIST.md). The `suite` profile builds the standard roles listed in the [firmware catalog](docs/hardened/firmware-catalog.md). Include the isolated pilot when the candidate needs the standard and pilot images built together.
-
-For First Alpha, keep the exact-image physical and native gates in [MSHCHRD-29](https://github.com/WarDaddyLT/MeshCore-Hardened/issues/29). Link the passing evidence in the draft workflow input. The workflow preserves uploaded files through approval and publication.
 
 ## Local tooling
 

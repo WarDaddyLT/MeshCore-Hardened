@@ -2,13 +2,7 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest release only. We do not backport
-fixes to older versions.
-
-| Version | Supported |
-|---------|-----------|
-| 1.15+ | ✅ |
-| <1.15 | ❌ |
+Report the exact Hardened version, target and image hash. The [community Alpha](docs/hardened/f1-review.md) is for field testing. Stock group traffic does not establish an individual sender identity. See [signed multihop](docs/hardened/authenticated-flood.md) for scope, enrollment, recovery and replay limits.
 
 ## Reporting a Vulnerability
 

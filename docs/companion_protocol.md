@@ -1,5 +1,7 @@
 # Companion Protocol
 
+[Community Alpha](hardened/f1-review.md) includes opt-in [signed multihop](hardened/authenticated-flood.md). The companion still uses normal channel-text commands. Author verification requires the signed radio profile and an enrolled key.
+
 - **Last Updated**: 2026-03-08
 - **Protocol Version**: Companion Firmware v1.12.0+
 

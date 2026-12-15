@@ -1,6 +1,6 @@
 # First Alpha Public enrollment and replay
 
-The Public pilot uses manually provisioned keys and local policy on standalone repeaters. The [implementation plan](authenticated-messaging-plan.md) defines the author and directed-handoff proofs.
+The Public pilot uses manually provisioned keys and local policy on standalone repeaters. The [pilot wire format](authenticated-public-wire-format.md) defines the author and directed-handoff proofs.
 
 ## What the current pilot implements
 

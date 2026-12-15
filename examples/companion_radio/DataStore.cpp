@@ -1,5 +1,9 @@
 #include <Arduino.h>
 #include "DataStore.h"
+#if defined(MESHCORE_AUTH_FLOOD) && defined(NRF52_PLATFORM)
+#include "AuthFloodMigration.h"
+#include <helpers/AuthFloodBoot.h>
+#endif
 
 #if defined(EXTRAFS) || defined(QSPIFLASH)
   #define MAX_BLOBRECS 100
@@ -53,9 +57,14 @@ void DataStore::begin() {
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   _ContactsChannelsTotalBlocks = _getContactsChannelsFS()->_getFS()->cfg->block_count;
+  #if defined(MESHCORE_AUTH_FLOOD) && defined(NRF52_PLATFORM)
+  if (_fsExtra) migrateToSecondaryFS();
+  checkAdvBlobFile();
+  #else
   checkAdvBlobFile();
   #if defined(EXTRAFS) || defined(QSPIFLASH)
   migrateToSecondaryFS();
+  #endif
   #endif
 #else
   // init 'blob store' support
@@ -391,6 +400,9 @@ void DataStore::checkAdvBlobFile() {
 }
 
 void DataStore::migrateToSecondaryFS() {
+#if defined(MESHCORE_AUTH_FLOOD) && defined(NRF52_PLATFORM)
+  if (!_fsExtra || !mesh::f1::migration::migrate(*_fs, *_fsExtra)) mesh::f1::storageHold();
+#else
   // migrate old adv_blobs, contacts3 and channels2 files to secondary FS if they don't already exist
   if (!_fsExtra->exists("/adv_blobs")) {
     if (_fs->exists("/adv_blobs")) {
@@ -496,6 +508,7 @@ void DataStore::migrateToSecondaryFS() {
   if (_fsExtra->exists("/new_prefs")) {
     _fsExtra->remove("/new_prefs");
   }
+#endif
 }
 
 uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_buf[]) {
@@ -505,6 +518,7 @@ uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_b
     BlobRec tmp;
     while (file.read((uint8_t *) &tmp, sizeof(tmp)) == sizeof(tmp)) {
       if (memcmp(key, tmp.key, sizeof(tmp.key)) == 0) {  // only match by 7 byte prefix
+        if (tmp.len > sizeof(tmp.data)) break;
         len = tmp.len;
         memcpy(dest_buf, tmp.data, len);
         break;

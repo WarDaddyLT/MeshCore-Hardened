@@ -1,5 +1,5 @@
 site_name: MeshCore Hardened Docs
-site_description: Documentation for the MeshCore Hardened repeater firmware
+site_description: MeshCore Hardened companions, repeaters and room servers
 
 repo_name: WarDaddyLT/MeshCore-Hardened
 repo_url: https://github.com/WarDaddyLT/MeshCore-Hardened
@@ -7,7 +7,7 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
-  logo: _assets/meshcore.svg
+  logo: MeshCore_Hardened_Brand_Kit/branding/color/C2_color_dark_background_lockup_720w.png
   features:
     - content.action.edit
     - content.code.copy

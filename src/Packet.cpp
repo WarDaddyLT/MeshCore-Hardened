@@ -64,6 +64,12 @@ uint8_t Packet::writeTo(uint8_t dest[]) const {
 
 bool Packet::readFrom(const uint8_t src[], uint8_t len) {
   received_over_radio = false;
+#ifdef MESHCORE_AUTH_FLOOD
+  auth_job = 0;  // stock file/bridge decoder never imports signed radio frames
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  gateway_binding = 0;
+#endif
   if (len < 2) return false;
   uint8_t i = 0;
   header = src[i++];
@@ -83,7 +89,7 @@ bool Packet::readFrom(const uint8_t src[], uint8_t len) {
   memcpy(path, &src[i], bl); i += bl;
 
   payload_len = len - i;
-  if (payload_len > sizeof(payload)) return false;  // bad encoding
+  if (payload_len > MAX_PACKET_PAYLOAD) return false;  // bad encoding
   memcpy(payload, &src[i], payload_len); //i += payload_len;
   return true;   // success
 }

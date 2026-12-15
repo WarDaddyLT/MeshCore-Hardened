@@ -1,5 +1,7 @@
 # CLI Commands
 
+[Community Alpha](hardened/f1-review.md) includes opt-in [signed multihop](hardened/authenticated-flood.md). The companion still uses normal channel-text commands. Author verification requires the signed radio profile and an enrolled key.
+
 This is the imported MeshCore command reference for repeaters, room servers, and sensors. Build options determine which commands are available. For MeshCore Hardened, start with the [Hardened CLI](hardened/hardened-repeater-cli.md) and [enforced settings](hardened/repeater_filter_cli.md). On Hardened repeaters, those pages take precedence for enrollment, filters, path hashes, loop detection, multi-ACKs, and advert intervals.
 
 ## Navigation

@@ -833,6 +833,16 @@ bool RuleStore::setTrustedPeer(const uint8_t* key, bool trust, const mesh::Ident
   return false;
 }
 
+const RuleStore::Rule* RuleStore::activeLocalClientAllow(const uint8_t* id) const {
+  if (!_ready) return nullptr;
+  for (size_t i = 0; i < _state.count; ++i) {
+    const auto& rule = _state.rules[i];
+    if (!rule.deleted && rule.scope == Local && rule.kind == Allow && rule.subject == Client
+        && memcmp(rule.id, id, IdSize) == 0) return &rule;
+  }
+  return nullptr;
+}
+
 const RuleStore::Rule* RuleStore::exportRule(size_t index) const {
   if (!_ready || index >= _state.count) return nullptr;
   const auto& rule = _state.rules[index];

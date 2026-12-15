@@ -501,6 +501,13 @@ bool MyMesh::shouldDropByRate(const mesh::Packet* packet, forward_traffic::Budge
 }
 
 bool MyMesh::admitReceivedPacket(const mesh::Packet* packet) {
+#ifdef MESHCORE_AUTH_FLOOD
+  if (mesh::f1::header(packet->header)) return mesh::f1::valid(*packet);
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  if (packet->header == mesh::protected_gateway::Header && packet->payload_len
+      && packet->payload[0] == mesh::protected_gateway::Stage) return true;
+#endif
 #ifdef MESHCORE_PUBLIC_PILOT
   if (packet->getPayloadVer() == PAYLOAD_VER_2) return true;
 #endif
@@ -559,7 +566,14 @@ bool MyMesh::allowVerifiedAdvert(const mesh::Packet& packet, bool observe) {
 
   uint32_t stamp;
   memcpy(&stamp, packet.payload + PUB_KEY_SIZE, sizeof(stamp));
-  if (_rules.mode() == RuleStore::Locked && (subject == RuleStore::AnyDevice || decision != RuleStore::Allowed
+  bool requireFreshAllow = _rules.mode() == RuleStore::Locked;
+#ifdef MESHCORE_AUTH_FLOOD
+  requireFreshAllow |= _rules.mode() == RuleStore::Protected && (_auth.config().enabled || !_auth.store.healthy(self_id));
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  requireFreshAllow = requireFreshAllow || gatewayStrict();
+#endif
+  if (requireFreshAllow && (subject == RuleStore::AnyDevice || decision != RuleStore::Allowed
       || !probation::freshStamp(stamp, getRTCClock()->getCurrentTime(), uptime_millis))) {
     ++_locked_drops;
     return false;
@@ -675,6 +689,15 @@ void MyMesh::logRx(mesh::Packet* packet, int, float) {
 }
 
 void MyMesh::logTx(mesh::Packet* packet, int) {
+#ifdef MESHCORE_AUTH_FLOOD
+  if (packet->auth_job) { _auth.completed(*packet,true); return; }
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  if (packet->gateway_binding) {
+    ++_gatewayTx;
+    return;
+  }
+#endif
 #ifdef WITH_BRIDGE
   if (_prefs.bridge_pkt_src == 0 && shouldExportToBridge(packet)) bridge.sendPacket(packet);
 #endif
@@ -695,9 +718,28 @@ uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
 }
 
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
+#ifdef MESHCORE_AUTH_FLOOD
+  if (mesh::f1::header(pkt->header)) {
+    if (pkt->received_over_radio) receiveAuth(*pkt);
+    return ACTION_RELEASE;
+  }
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  if (pkt->header == mesh::protected_gateway::Header && pkt->payload_len
+      && pkt->payload[0] == mesh::protected_gateway::Stage) {
+    if (pkt->received_over_radio) receiveGateway(pkt);
+    return ACTION_RELEASE;
+  }
+#endif
 #ifdef MESHCORE_PUBLIC_PILOT
   if (pkt->getPayloadVer() == PAYLOAD_VER_2) {
     if (pkt->received_over_radio) receivePilot(*pkt);
+    return ACTION_RELEASE;
+  }
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  if (gatewayStrict() && pkt->getPayloadType() == PAYLOAD_TYPE_GRP_TXT) {
+    ++_identity_drops;
     return ACTION_RELEASE;
   }
 #endif
@@ -1376,7 +1418,13 @@ void MyMesh::sendNodeDiscoverReq() {
 
 MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondClock &ms, mesh::RNG &rng,
                mesh::RTCClock &rtc, mesh::MeshTables &tables)
-    : mesh::Mesh(radio, ms, rng, rtc, *new StaticPoolPacketManager(32), tables),
+    : mesh::Mesh(radio, ms, rng, rtc, *new StaticPoolPacketManager(
+#if defined(STM32_PLATFORM) && defined(MESHCORE_AUTH_FLOOD)
+          12  // 64 KiB SRAM shared with LittleFS caches, packet buffers and the stack
+#else
+          32
+#endif
+          ), tables),
       region_map(key_store), temp_map(key_store),
       _cli(board, rtc, sensors, region_map, acl, &_prefs, this),
       telemetry(MAX_PACKET_PAYLOAD - 4),
@@ -1463,6 +1511,12 @@ void MyMesh::begin(FILESYSTEM *fs) {
   _filter_prefs.begin(_fs);
   acl.begin(_fs, self_id);
   _rules.begin(_fs, self_id);
+#ifdef MESHCORE_AUTH_FLOOD
+  _auth.begin(_fs,self_id);
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  _gateway.begin(_fs, self_id);
+#endif
   _probation.begin(_rules.probationState(), uptime_millis);
 #ifndef HARDENED_NO_ADMIN_ROOM
   _room_identity_loaded = _rules.loadRoomIdentity(_room_identity)
@@ -1784,7 +1838,20 @@ void MyMesh::handleFilterCommand(const char* name, const char* arg, uint8_t& set
 }
 
 void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply,
-                           const ClientInfo* client, bool ethernet) {
+                           const ClientInfo* client, bool ethernet, bool physical) {
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  if (!ethernet && strncmp(command, "gw ", 3) == 0) {
+    if (client && !client->isAdmin()) strcpy(reply, "Err - admin required");
+    else if (!client && sender_timestamp == 0 && strcmp(command + 3, "recover") == 0) {
+      GatewayState safe{};
+      safe.armed = 1;
+      ++_gatewayEpoch;
+      strcpy(reply, _gateway.recover(self_id, safe) ? "OK - enroll fresh bindings" : "Err - gateway storage");
+    } else gatewayCommand(command + 3, reply);
+    return;
+  }
+#endif
+
 #ifdef MESHCORE_PUBLIC_PILOT
   if (!ethernet && !client && sender_timestamp == 0 && pilotCommand(command, reply)) return;
 #endif
@@ -1840,6 +1907,18 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
     command += 3;
   }
 
+#ifdef MESHCORE_AUTH_FLOOD
+  if (!strncmp(command,"auth ",5)) {
+    if (!physical && (!client || !client->isAdmin())) { strcpy(reply,"Err - admin required"); return; }
+    TransportKey key;
+    const bool wasEnabled = _auth.config().enabled;
+    _auth.command(command+5,reply,self_id,'R',_rules.modeName(),authReady(key),_rules.enrollmentFrozen(),physical,
+        [this](const mesh::f1::Member& m) { return authGrant(m); },
+        [this](const char* name) { TransportKey k; return authScope(name,k); });
+    if (!wasEnabled && _auth.config().enabled && _rules.strictTransit()) clearOutboundQueue();
+    return;
+  }
+#endif
   const char* args;
 #ifndef HARDENED_NO_ADMIN_ROOM
   if ((!client || client->isAdmin()) && handleAdminRoomCommand(command, reply, !client)) return;
@@ -2066,7 +2145,13 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
 }
 
 void MyMesh::clearOutboundQueue() {
-  while (_mgr->getOutboundTotal()) releasePacket(_mgr->removeOutboundByIdx(0));
+  while (_mgr->getOutboundTotal()) {
+    auto* p = _mgr->removeOutboundByIdx(0);
+#ifdef MESHCORE_AUTH_FLOOD
+    _auth.completed(*p,false);
+#endif
+    releasePacket(p);
+  }
 }
 
 void MyMesh::loop() {
@@ -2130,3 +2215,249 @@ bool MyMesh::hasPendingWork() const {
 #endif
   return _mgr->getOutboundTotal() > 0;
 }
+
+#ifdef MESHCORE_PROTECTED_GATEWAY
+namespace gw = mesh::protected_gateway;
+
+bool MyMesh::gatewayStrict() const {
+  return _rules.mode() == RuleStore::Protected
+      && (_gateway.state().armed || !_gateway.healthy(self_id));
+}
+
+bool MyMesh::gatewayScope(const char* name, TransportKey& key) {
+  key = {};
+  if (strcmp(name, "*") == 0) return !(region_map.getWildcard().flags & REGION_DENY_FLOOD);
+  auto* region = name[0] == '#' ? region_map.findByName(name) : nullptr;
+  return region && !(region->flags & REGION_DENY_FLOOD)
+      && region_map.getTransportKeysFor(*region, &key, 1) == 1 && !key.isNull();
+}
+
+const RuleStore::Rule* MyMesh::gatewayRule(const GatewayBinding& binding) const {
+  if (mesh::Utils::isZeroes(binding.generation, sizeof binding.generation)) return nullptr;
+  return _rules.activeLocalClientAllow(binding.id);
+}
+
+void MyMesh::gatewayCommand(const char* args, char* reply) {
+  auto next = _gateway.state();
+  const bool healthy = _gateway.healthy(self_id);
+  if (strcmp(args, "status") == 0) {
+    unsigned count = 0;
+    for (const auto& binding : next.bindings) if (gatewayRule(binding)) ++count;
+    snprintf(reply, 125, "%s armed=%u active=%u scope=%.31s binds=%u fs=%s", _rules.modeName(),
+             next.armed, healthy && next.armed && gatewayStrict(), next.scope, count,
+             healthy ? "ok" : "recover");
+    return;
+  }
+  if (strcmp(args, "stats") == 0) {
+    snprintf(reply, 125, "in=%lu verified=%lu queued=%lu tx=%lu", (unsigned long)_gatewayIngress,
+             (unsigned long)_gatewayVerified, (unsigned long)_gatewayQueued, (unsigned long)_gatewayTx);
+    return;
+  }
+  strcpy(reply, "Err - invalid gateway command");
+  if (!healthy) {
+    strcpy(reply, "Err - gateway storage recovery required");
+    return;
+  }
+  if (strcmp(args, "off") == 0) next.armed = 0;
+  else if (strcmp(args, "on") == 0) {
+    TransportKey key;
+    if (!gatewayScope(next.scope, key)) return;
+    next.armed = 1;
+  } else if (strncmp(args, "scope ", 6) == 0) {
+    TransportKey key;
+    if (strlen(args + 6) >= sizeof next.scope || !gatewayScope(args + 6, key)) return;
+    strcpy(next.scope, args + 6);
+  } else {
+    const bool rotate = strncmp(args, "rotate ", 7) == 0;
+    if (!rotate && strncmp(args, "bind ", 5) != 0) return;
+    uint8_t id[RuleStore::IdSize];
+    if (!gw::decodeHex(args + (rotate ? 7 : 5), id, sizeof id)) return;
+    const auto* rule = _rules.activeLocalClientAllow(id);
+    if (!rule || _rules.decide(RuleStore::Client, rule->subject_key) != RuleStore::Allowed) return;
+    GatewayBinding* existing = nullptr;
+    GatewayBinding* free = nullptr;
+    for (auto& binding : next.bindings) {
+      auto* bound = gatewayRule(binding);
+      if (!bound) {
+        if (!free) free = &binding;
+      } else if (memcmp(binding.id, id, sizeof id) == 0) {
+        if (existing) return;
+        existing = &binding;
+      } else if (memcmp(bound->subject_key, rule->subject_key, PUB_KEY_SIZE) == 0) return;
+    }
+    if (existing && !rotate) {
+      mesh::Utils::toHex(reply, existing->generation, sizeof existing->generation);
+      return;
+    }
+    if (_rules.enrollmentFrozen() || !(existing || free)) return;
+    auto* entry = existing ? existing : free;
+    GatewayBinding replacement{};
+    memcpy(replacement.id, id, sizeof id);
+    getRNG()->random(replacement.generation, sizeof replacement.generation);
+    if (mesh::Utils::isZeroes(replacement.generation, sizeof replacement.generation)) return;
+    uint8_t ref[4];
+    gw::reference(ref, mesh::Identity(rule->subject_key), self_id, replacement.generation);
+    for (auto& binding : next.bindings) {
+      if (memcmp(binding.generation, replacement.generation, sizeof replacement.generation) == 0) return;
+      const auto* bound = gatewayRule(binding);
+      if (!bound) continue;
+      uint8_t other[4];
+      gw::reference(other, mesh::Identity(bound->subject_key), self_id, binding.generation);
+      if (memcmp(other, ref, sizeof ref) == 0) return;
+    }
+    *entry = replacement;
+    if (!_gateway.commit(next, self_id)) {
+      strcpy(reply, "Err - gateway storage");
+      return;
+    }
+    ++_gatewayEpoch;
+    mesh::Utils::toHex(reply, replacement.generation, sizeof replacement.generation);
+    return;
+  }
+  if (_gateway.commit(next, self_id)) {
+    ++_gatewayEpoch;
+    strcpy(reply, "OK");
+  } else strcpy(reply, "Err - gateway storage");
+}
+
+void MyMesh::receiveGateway(mesh::Packet* packet) {
+  if (!gatewayStrict() || !_gateway.healthy(self_id) || _prefs.disable_fwd || !_rules.transitAllowed()) return;
+  ++_gatewayIngress;
+  const auto& state = _gateway.state();
+  TransportKey scope;
+  if (!gatewayScope(state.scope, scope)) return;
+
+  uint8_t wire[gw::MaxWire];
+  if (packet->payload_len > sizeof wire - 2) return;
+  wire[0] = packet->header;
+  wire[1] = packet->path_len;
+  memcpy(wire + 2, packet->payload, packet->payload_len);
+  gw::FrameView frame;
+  if (!frame.parse(wire, packet->payload_len + 2)) return;
+
+  size_t selected = sizeof state.bindings / sizeof state.bindings[0];
+  const RuleStore::Rule* author = nullptr;
+  for (size_t i = 0; i < sizeof state.bindings / sizeof state.bindings[0]; ++i) {
+    const auto& binding = state.bindings[i];
+    auto* rule = gatewayRule(binding);
+    if (!rule) continue;
+    uint8_t ref[4];
+    gw::reference(ref, mesh::Identity(rule->subject_key), self_id, binding.generation);
+    if (memcmp(ref, frame.reference(), sizeof ref) == 0) {
+      if (author) return;
+      author = rule;
+      selected = i;
+    }
+  }
+  if (!author || frame.counter() <= state.bindings[selected].counter
+      || _rules.decide(RuleStore::Client, author->subject_key) != RuleStore::Allowed
+      || !_gatewayWork.admit(millis())) return;
+  const auto header = scope.isNull() ? gw::UnscopedHeader : gw::ScopedHeader;
+  if (!gw::verify(frame, mesh::Identity(author->subject_key), self_id,
+                  state.bindings[selected].generation, scope.key, header)) return;
+  ++_gatewayVerified;
+
+  auto* out = obtainNewPacket();
+  if (!out) return;
+  if (!gw::prepareExport(*out, frame, header, _prefs.path_hash_mode + 1)) {
+    releasePacket(out);
+    return;
+  }
+  if (!scope.isNull()) out->transport_codes[0] = scope.calcTransportCode(out);
+  if (mesh::isFloodHopLimitExceeded(out, _prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert)
+      || getTables()->wasSeen(out) || shouldDropByFilter(out) || shouldDropByRate(out, _radio_forward_budget)) {
+    releasePacket(out);
+    return;
+  }
+  gw::appendExportHop(*out, self_id);
+  if (!admitForwardedPacket(out)) {
+    releasePacket(out);
+    return;
+  }
+  auto next = state;
+  next.bindings[selected].counter = frame.counter();
+  if (!_gateway.commit(next, self_id)) {
+    releasePacket(out);
+    return;
+  }
+  out->gateway_binding = selected + 1;
+  out->gateway_revision = _rules.revision();
+  out->gateway_epoch = _gatewayEpoch;
+  getTables()->markSeen(out);
+  ++_gatewayQueued;
+  sendPacket(out, 1, getRetransmitDelay(out));
+}
+
+bool MyMesh::permitGatewayTransmit(const mesh::Packet& packet) {
+  if (!packet.gateway_binding) return true;
+  if (!gatewayStrict() || !_gateway.healthy(self_id) || _prefs.disable_fwd || !_rules.transitAllowed()
+      || packet.gateway_revision != _rules.revision() || packet.gateway_epoch != _gatewayEpoch
+      || shouldDropByFilter(&packet) || packet.getPathHashSize() != _prefs.path_hash_mode + 1) return false;
+  TransportKey scope;
+  if (!gatewayScope(_gateway.state().scope, scope)
+      || packet.hasTransportCodes() == scope.isNull()
+      || (!scope.isNull() && packet.transport_codes[0] != scope.calcTransportCode(&packet))) return false;
+  auto initial = packet;
+  initial.setPathHashCount(0);
+  if (mesh::isFloodHopLimitExceeded(&initial, _prefs.flood_max, _prefs.flood_max_unscoped,
+                                   _prefs.flood_max_advert)) return false;
+  const auto* rule = gatewayRule(_gateway.state().bindings[packet.gateway_binding - 1]);
+  return rule && _rules.decide(RuleStore::Client, rule->subject_key) == RuleStore::Allowed;
+}
+#endif
+
+#ifdef MESHCORE_AUTH_FLOOD
+#include "AuthFloodRelay.h"
+
+bool MyMesh::authScope(const char* name, TransportKey& key) {
+  key = {};
+  if (!strcmp(name,"*")) return !(region_map.getWildcard().flags & REGION_DENY_FLOOD);
+  auto* region = name[0]=='#' ? region_map.findByName(name) : nullptr;
+  return region && !(region->flags & REGION_DENY_FLOOD)
+      && region_map.getTransportKeysFor(*region,&key,1)==1 && !key.isNull();
+}
+
+bool MyMesh::authGrant(const mesh::f1::Member& m) const {
+  return auth_relay::grant(_rules, self_id, m);
+}
+
+bool MyMesh::authReady(TransportKey& key) {
+  return auth_relay::ready(_auth, _rules, self_id, !_prefs.disable_fwd)
+      && authScope(_auth.config().scope, key) && _prefs.flood_max
+      && (!key.isNull() || _prefs.flood_max_unscoped);
+}
+
+void MyMesh::receiveAuth(const mesh::Packet& p) {
+  TransportKey key;
+  if (!authReady(key)) { ++_auth.stats.denied; return; }
+  auth_relay::forward(_auth, _rules, self_id, p, key,
+      {_prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert},
+      *_mgr, *getTables(), _radio_forward_budget, millis(),
+      [this](const mesh::Packet* inner) { return shouldDropByFilter(inner); },
+      [&]() { return futureMillis(getRetransmitDelay(&p)); });
+}
+
+// The normal per-category bucket only holds two maximum frames. Debit each
+// actual fragment at dispatch, allowing credit to refill before the third.
+bool MyMesh::deferAuthTransmit(const mesh::Packet& p) {
+  const auto category = forward_traffic::GroupText;
+  const auto airtime = _radio->getEstAirtimeFor(p.getRawLength());
+  const auto share = _rules.airtimeShare();
+  if (share) {
+    const auto refill = static_cast<unsigned>(10.0f * share / (1.0f + getAirtimeBudgetFactor()));
+    if (!_forwarding_airtime[category].admit(millis(),airtime,_radio->getEstAirtimeFor(MAX_TRANS_UNIT),refill))
+      return true;
+  }
+  _forwarding_stats[category].admittedAirtimeMs += airtime;
+  return false;
+}
+
+bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
+  const auto* job = _auth.pending(p);
+  TransportKey key;
+  if (!job || !authReady(key) || shouldDropByFilter(&job->inner)) return false;
+  if (_rules.airtimeShare() && 10.0f * _rules.airtimeShare() < 1.0f + getAirtimeBudgetFactor()) return false;
+  return auth_relay::permitted(_auth, _rules, self_id, p, key,
+      {_prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert});
+}
+#endif

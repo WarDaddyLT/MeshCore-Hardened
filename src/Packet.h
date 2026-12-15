@@ -47,13 +47,21 @@ public:
   uint16_t payload_len, path_len;
   uint16_t transport_codes[2];
   uint8_t path[MAX_PATH_SIZE];
-#ifdef MESHCORE_PUBLIC_PILOT
+#if defined(MESHCORE_PUBLIC_PILOT) || defined(MESHCORE_PROTECTED_GATEWAY) || defined(MESHCORE_AUTH_FLOOD)
   uint8_t payload[MAX_TRANS_UNIT - 2];
 #else
   uint8_t payload[MAX_PACKET_PAYLOAD];
 #endif
   int8_t _snr;
   bool received_over_radio = false;
+#ifdef MESHCORE_AUTH_FLOOD
+  uint8_t auth_job = 0;
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  uint8_t gateway_binding = 0;
+  uint32_t gateway_revision = 0;
+  uint32_t gateway_epoch = 0;
+#endif
 
   /**
    * \brief calculate the hash of payload + type

@@ -1,4 +1,10 @@
 #pragma once
+#ifdef MESHCORE_AUTH_FLOOD
+#include <helpers/AuthFloodChat.h>
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+#include <helpers/ProtectedGatewayStore.h>
+#endif
 
 #include <Arduino.h>
 #include <Mesh.h>
@@ -279,7 +285,54 @@ private:
   bool _iter_started;
   bool _cli_rescue;
   bool send_unscoped;   // force un-scoped flood (instead of using send_scope)
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::Service _auth;
+  bool authReady(TransportKey& key);
+  bool permitAuthTransmit(const mesh::Packet& p) override;
+  void logTxFail(mesh::Packet* p, int) override { _auth.completed(*p,false); }
+  mesh::f1::Message _origin;
+  bool sendAuth(uint32_t stamp, ChannelDetails& channel, const char* text, size_t length);
+  mesh::DispatcherAction onRecvPacket(mesh::Packet* p) override;
+  void logTx(mesh::Packet* p, int) override { _auth.completed(*p,true); }
+  bool cli_overflow = false;
+public:
+  void authLabel(char* out, size_t size) const;
+private:
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  struct GatewayProfile {
+    uint8_t key[PUB_KEY_SIZE];
+    uint8_t generation[16];
+    uint8_t scope[16];
+    uint32_t reservedThrough;
+  };
+  struct GatewayState {
+    GatewayProfile profiles[2];
+    uint8_t active;
+  };
+  mesh::protected_gateway::Store<GatewayState> _gateway;
+  uint32_t _gatewayUsed[2]{};
+  uint32_t _gatewayEpoch = 0;
+  bool permitGatewayTransmit(const mesh::Packet& packet) override;
+  bool sendGatewayText(uint32_t timestamp, mesh::GroupChannel& channel, const char* text, size_t length);
+  void gatewayCommand(const char* args, char* reply);
+public:
+  const char* gatewayIndicator() const {
+    if (!_gateway.healthy(self_id)) return "GW!";
+    const auto slot = _gateway.state().active;
+    if (slot == 0) return "";
+    if (slot > 2 || mesh::Utils::isZeroes(_gateway.state().profiles[slot - 1].generation, 16)) return "GW!";
+    return slot == 1 ? "GW1" : "GW2";
+  }
+private:
+#endif
+#ifdef MESHCORE_AUTH_FLOOD
+  char cli_command[160];
+#elif defined(MESHCORE_PROTECTED_GATEWAY)
+  char cli_command[96];
+#else
   char cli_command[80];
+#endif
   char reply_buf[166];
   uint8_t app_target_ver;
   uint8_t *sign_data;

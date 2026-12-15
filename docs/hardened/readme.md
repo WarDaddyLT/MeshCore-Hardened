@@ -19,7 +19,7 @@ flowchart TD
 | --- | --- |
 | [Project goals](project-goals.md) | Threats, forwarding modes, probation, and the outcomes that guide development. |
 | [Differences from stock MeshCore](meshcore-differences.md) | Inherited SaveMeshcore features, Hardened additions, and changes to on-air and companion messaging. |
-| [Implementation plan](implementation-plan.md) | First Alpha scope, feature progress, outstanding validation, and post-Alpha work. |
+| [Community Alpha](f1-review.md) | Image selection, upgrades, test coverage and field reports. |
 | [Physical LoRa test matrix](physical-test-matrix.md) | Four-device roles, cases C1–C8 and R1–R8, expected outcomes, and evidence requirements. |
 | [Alpha test report](alpha-test-report.md) | Completed and interrupted bench runs, image hashes, host test results, and remaining acceptance cases. |
 | [Source baseline](source-baseline.md) | Pinned SaveMeshcore revision, archive hash, provenance, and import boundaries. |
@@ -30,6 +30,7 @@ flowchart TD
 | --- | --- |
 | [Operator guide](operator-guide.md) | Repeater, Bluetooth and USB client, and room setup. Examples for every Hardened feature, with readback and recovery. |
 | [Firmware catalog](firmware-catalog.md) | Every configured standard target, grouped by repeater, Bluetooth companion, USB companion, and room server. |
+| [Authenticated multi-hop channel text](authenticated-flood.md) | Provision OLED Wios and repeaters, switch modes, revoke membership and recover over USB. See the [field guide](f1-review.md). |
 | [Hardened repeater CLI](hardened-repeater-cli.md) | Administrator enrollment, local rules, mode changes, quotas, notices, and optional services. |
 | [Repeater filters and enforced settings](repeater_filter_cli.md) | SaveMeshcore filter defaults, packet selection, and repeater-specific safety limits. |
 
@@ -37,7 +38,7 @@ flowchart TD
 
 | Document | What it covers |
 | --- | --- |
-| [Authenticated messaging plan](authenticated-messaging-plan.md) | Trust boundaries, current pilot coverage, release criteria, and future protocol work. |
+| [Signed channel text](authenticated-flood.md) | Author and relay verification, enrollment and recovery. |
 | [Enrollment and replay](authenticated-public-enrollment.md) | Temporary pilot enrollment, current freshness behavior, and the proposed durable replay design. |
 | [Wire format](authenticated-public-wire-format.md) | Frame layout, byte budget, author proof, and the directed peer-session format. |
 

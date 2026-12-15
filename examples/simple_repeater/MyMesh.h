@@ -1,4 +1,10 @@
 #pragma once
+#ifdef MESHCORE_AUTH_FLOOD
+#include <helpers/AuthFlood.h>
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+#include <helpers/ProtectedGatewayStore.h>
+#endif
 
 #include <Arduino.h>
 #include <Mesh.h>
@@ -243,6 +249,38 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
 
   void putNeighbour(const mesh::Identity& id, uint32_t timestamp, float snr);
   bool repairRepeaterPrefs();
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::Service _auth;
+  bool authReady(TransportKey& key);
+  bool deferAuthTransmit(const mesh::Packet& p) override;
+  bool permitAuthTransmit(const mesh::Packet& p) override;
+  void logTxFail(mesh::Packet* p, int) override { _auth.completed(*p,false); }
+  bool authScope(const char* name, TransportKey& key);
+  bool authGrant(const mesh::f1::Member& m) const;
+  void receiveAuth(const mesh::Packet& p);
+#endif
+#ifdef MESHCORE_PROTECTED_GATEWAY
+  struct GatewayBinding {
+    uint8_t id[RuleStore::IdSize];
+    uint8_t generation[16];
+    uint32_t counter;
+  };
+  struct GatewayState {
+    char scope[sizeof(RegionEntry::name) + 1];
+    uint8_t armed;
+    GatewayBinding bindings[8];
+  };
+  mesh::protected_gateway::Store<GatewayState> _gateway;
+  receive_work::Budget _gatewayWork{1000, 3};
+  uint32_t _gatewayEpoch = 0;
+  uint32_t _gatewayIngress = 0, _gatewayVerified = 0, _gatewayQueued = 0, _gatewayTx = 0;
+  bool gatewayStrict() const;
+  bool gatewayScope(const char* name, TransportKey& key);
+  const RuleStore::Rule* gatewayRule(const GatewayBinding& binding) const;
+  void gatewayCommand(const char* args, char* reply);
+  void receiveGateway(mesh::Packet* packet);
+  bool permitGatewayTransmit(const mesh::Packet& packet) override;
+#endif
   bool shouldDropByFilter(const mesh::Packet* packet) const;
   bool shouldDropByRate(const mesh::Packet* packet, forward_traffic::Budget& budget);
   bool allowVerifiedAdvert(const mesh::Packet& packet, bool observe);
@@ -457,7 +495,7 @@ public:
   void clearStats() override;
 
   void handleCommand(uint32_t sender_timestamp, char* command, char* reply,
-                     const ClientInfo* client = nullptr, bool ethernet = false);
+                     const ClientInfo* client = nullptr, bool ethernet = false, bool physical = false);
   void loop();
 
 #if defined(WITH_BRIDGE)

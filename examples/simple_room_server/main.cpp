@@ -2,6 +2,7 @@
 #include <Mesh.h>
 
 #include "MyMesh.h"
+#include <helpers/AuthFloodBoot.h>
 
 #ifdef ETHERNET_ENABLED
   #define ETHERNET_CLI_BANNER "MeshCore Room Server CLI"
@@ -50,29 +51,55 @@ void setup() {
   fast_rng.begin(radio_driver.getRngSeed());
 
   FILESYSTEM* fs;
-#if defined(NRF52_PLATFORM)
+#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::mountInternal();
+#else
   InternalFS.begin();
+#endif
   fs = &InternalFS;
   IdentityStore store(InternalFS, "");
+#elif defined(ESP32)
+#ifdef MESHCORE_AUTH_FLOOD
+  if (!SPIFFS.begin(false))
+    mesh::f1::initializeEmpty([] { return SPIFFS.format() && SPIFFS.begin(false); });
+#else
+  SPIFFS.begin(true);
+#endif
+  fs = &SPIFFS;
+  IdentityStore store(SPIFFS, "/identity");
 #elif defined(RP2040_PLATFORM)
+#ifdef MESHCORE_AUTH_FLOOD
+  LittleFS.setConfig(LittleFSConfig().setAutoFormat(false));
+  if (!LittleFS.begin())
+    mesh::f1::initializeEmpty([] { return LittleFS.format() && LittleFS.begin(); });
+#else
   LittleFS.begin();
+#endif
   fs = &LittleFS;
   IdentityStore store(LittleFS, "/identity");
   store.begin();
-#elif defined(ESP32)
-  SPIFFS.begin(true);
-  fs = &SPIFFS;
-  IdentityStore store(SPIFFS, "/identity");
 #else
   #error "need to define filesystem"
 #endif
+#ifdef MESHCORE_AUTH_FLOOD
+  mesh::f1::finishMount();
+#endif
   if (!store.load("_main", the_mesh.self_id)) {
+#ifdef MESHCORE_AUTH_FLOOD
+    if (mesh::f1::provisioned(*fs)) mesh::f1::storageHold();
+#endif
+    MESH_DEBUG_PRINTLN("Generating new keypair");
     the_mesh.self_id = radio_new_identity();   // create new random identity
     int count = 0;
     while (count < 10 && (the_mesh.self_id.pub_key[0] == 0x00 || the_mesh.self_id.pub_key[0] == 0xFF)) {  // reserved id hashes
       the_mesh.self_id = radio_new_identity(); count++;
     }
     store.save("_main", the_mesh.self_id);
+#ifdef MESHCORE_AUTH_FLOOD
+    mesh::LocalIdentity readback;
+    if (!store.load("_main",readback) || !the_mesh.self_id.matches(readback)) mesh::f1::storageHold();
+#endif
   }
 
   Serial.print("Room ID: ");
@@ -114,11 +141,20 @@ void loop() {
   }
   while (Serial.available() && len < sizeof(command)-1) {
     char c = Serial.read();
+    static bool overflow = false;
+    if (overflow || !c || (len == sizeof(command)-2 && c != '\r')) {
+      overflow = c != '\r';
+      if (!overflow) Serial.println("Err - invalid line");
+      command[0] = 0;
+      len = 0;
+      continue;
+    }
     if (c != '\n') {
       command[len++] = c;
       command[len] = 0;
     }
     Serial.print(c);
+    if (c == '\r') break;
   }
   if (len == sizeof(command)-1) {  // buffer full: treat as a completed line
     command[sizeof(command)-2] = '\r';  // place end-of-line marker inside the buffer
@@ -129,6 +165,11 @@ void loop() {
     command[len - 1] = 0;  // replace newline with C string null terminator
     char reply[160];
     reply[0] = 0;
+#ifdef MESHCORE_AUTH_FLOOD
+    if (!strncmp(command, "auth ", 5)) {
+      the_mesh.authCommand(command + 5, reply);
+    } else
+#endif
 #ifdef ETHERNET_ENABLED
     if (!ethernet_handle_command(command, reply)) {
       the_mesh.handleCommand(0, command, reply);

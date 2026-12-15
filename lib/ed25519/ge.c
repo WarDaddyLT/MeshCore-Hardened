@@ -411,6 +411,23 @@ void ge_scalarmult_base(ge_p3 *h, const unsigned char *a) {
     /* each e[i] is between -8 and 8 */
     ge_p3_0(h);
 
+#ifdef MESHCORE_SMALL_ED25519
+    /* Fixed radix-16 Horner evaluation using only the first row.
+       Keep the same signed digits and constant-time table selection. */
+    for (i = 63; i >= 0; --i) {
+        ge_p3_dbl(&r, h);
+        ge_p1p1_to_p2(&s, &r);
+        for (int j = 0; j < 2; ++j) {
+            ge_p2_dbl(&r, &s);
+            ge_p1p1_to_p2(&s, &r);
+        }
+        ge_p2_dbl(&r, &s);
+        ge_p1p1_to_p3(h, &r);
+        select(&t, 0, e[i]);
+        ge_madd(&r, h, &t);
+        ge_p1p1_to_p3(h, &r);
+    }
+#else
     for (i = 1; i < 64; i += 2) {
         select(&t, i / 2, e[i]);
         ge_madd(&r, h, &t);
@@ -431,6 +448,7 @@ void ge_scalarmult_base(ge_p3 *h, const unsigned char *a) {
         ge_madd(&r, h, &t);
         ge_p1p1_to_p3(h, &r);
     }
+#endif
 }
 
 

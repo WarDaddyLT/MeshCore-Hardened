@@ -1,3 +1,4 @@
+#include "GroupText.h"
 #include <helpers/BaseChatMesh.h>
 #include <Utils.h>
 
@@ -515,20 +516,17 @@ int  BaseChatMesh::sendCommandData(const ContactInfo& recipient, uint32_t timest
   return rc;
 }
 
-bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& channel, const char* sender_name, const char* text, int text_len) {
-  uint8_t temp[5+MAX_TEXT_LEN+32];
-  memcpy(temp, &timestamp, 4);   // mostly an extra blob to help make packet_hash unique
-  temp[4] = 0;  // TXT_TYPE_PLAIN
+mesh::Packet* BaseChatMesh::createGroupText(uint32_t timestamp, mesh::GroupChannel& channel,
+                                          const char* sender_name, const char* text, int text_len,
+                                          bool truncate) {
+  uint8_t temp[5+MAX_TEXT_LEN];
+  int length = mesh::groupText(temp,MAX_TEXT_LEN,timestamp,sender_name,text,text_len,truncate);
+  return length ? createGroupDatagram(PAYLOAD_TYPE_GRP_TXT,channel,temp,length) : nullptr;
+}
 
-  sprintf((char *) &temp[5], "%s: ", sender_name);  // <sender>: <msg>
-  char *ep = strchr((char *) &temp[5], 0);
-  int prefix_len = ep - (char *) &temp[5];
-
-  if (text_len + prefix_len > MAX_TEXT_LEN) text_len = MAX_TEXT_LEN - prefix_len;
-  memcpy(ep, text, text_len);
-  ep[text_len] = 0;  // null terminator
-
-  auto pkt = createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, channel, temp, 5 + prefix_len + text_len);
+bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& channel, const char* sender_name,
+                                   const char* text, int text_len) {
+  auto pkt = createGroupText(timestamp, channel, sender_name, text, text_len, true);
   if (pkt) {
     sendFloodScoped(channel, pkt);
     return true;
