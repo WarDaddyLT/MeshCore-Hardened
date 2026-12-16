@@ -11,29 +11,20 @@
 #define BOOT_SCREEN_MILLIS   4000   // 4 seconds
 
 
-void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version) {
+void UITask::begin(NodePrefs* node_prefs, const char* /*build_date*/, const char* firmware_version) {
   _prevBtnState = HIGH;
   _auto_off = millis() + AUTO_OFF_MILLIS;
   _node_prefs = node_prefs;
   _display->turnOn();
+  _started_at = millis();
 
-  // strip off dash and commit hash by changing dash to null terminator
-  // e.g: v1.2.3-abcdef -> v1.2.3
-  char *version = strdup(firmware_version);
-  char *dash = strchr(version, '-');
-  if(dash){
-    *dash = 0;
-  }
-
-  // v1.2.3 (1 Jan 2025)
-  snprintf(_version_info, sizeof(_version_info), "%s (%s)", version, build_date);
-  free(version);
+  splashVersion(_version_info, sizeof(_version_info), firmware_version);
 }
 
 void UITask::renderCurrScreen() {
   char tmp[80];
-  if (millis() < BOOT_SCREEN_MILLIS) { // boot screen
-    drawHardenedSplash(*_display, "Room Server");
+  if (millis() - _started_at < BOOT_SCREEN_MILLIS) { // boot screen
+    drawHardenedSplash(*_display, "Room Server", _version_info);
   } else {  // home screen
     // node name
     _display->setCursor(0, 0);
@@ -63,6 +54,7 @@ void UITask::loop() {
           // TODO: any action ?
         } else {
           _display->turnOn();
+  _started_at = millis();
         }
         _auto_off = millis() + AUTO_OFF_MILLIS;   // extend auto-off timer
       }

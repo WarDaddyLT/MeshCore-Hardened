@@ -1,8 +1,8 @@
 # MeshCore Hardened operator guide
 
-For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+[Configure repeaters and clients by mode](mode-setup.md) · Setup, verification and rollback
 
-This guide shows how to set up a repeater and companion radios, then configure each Hardened feature. Commands marked **pilot** or **post-Alpha** apply only to those workflows. Start with a standard repeater image and local policy for ordinary operation.
+Start in Normal, then [provision local trust](mode-setup.md#prepare-local-trust) on every participating repeater and companion. Standard builds include Protected and Secure. Match profiles, synchronize UTC, and keep physical USB access. The [room relay](mode-setup.md#room-server-relay) uses its own pin list. Existing [F1 deployments](authenticated-flood.md) require explicit migration.
 
 Replace angle-bracket placeholders with your own values. A full MeshCore public key has 64 hex characters. A private channel or policy key has 32 hex characters. Keep private keys and passwords out of logs and shared command lists.
 
@@ -20,12 +20,12 @@ flowchart LR
 ```
 
 1. Find the exact board and repeater target in the [firmware catalog](firmware-catalog.md). Download the matching image and verify its `SHA256SUMS.txt` entry. Back up the existing settings before flashing. Use the board's application upgrade procedure to retain its saved state. [Image formats and flashing paths](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md)
-2. Open the physical USB serial console at **115200 baud** with a carriage return line ending. Read `ver`, `board`, `get public.key`, `get radio`, `get repeat`, `filter`, and `rules status`. Keep a record of the repeater's public key.
+2. Open the physical USB serial console at **115200 baud** with a carriage return line ending. Read `ver`, `board`, `get public.key`, `get radio`, `get repeat`, `filter`, `rules status` and `auth status`. If a signed profile is active, review [switching profiles](mode-setup.md#switching-between-profiles) before applying the Normal example. Keep a record of the repeater's public key.
 3. Name the repeater and set the same permitted radio parameters that the companion radios use. The firmware command takes MHz, kHz, spreading factor, and coding-rate denominator in that order. An isolated bench example follows. Use your own network values for deployment. Run `time` with the output of `date +%s` on a correctly synchronized computer if the repeater's `clock` is behind.
 
 ```text
 set name Example R1
-set radio 869.618,62.5,8,8
+set radio <frequency-MHz>,<bandwidth-kHz>,<SF>,<CR-denominator>
 set path.hash.mode 1
 rules mode normal
 set repeat on
@@ -36,7 +36,7 @@ clock
 rules status
 ```
 
-Use `time <current-epoch-seconds>` to set an unsynchronized clock. The firmware refuses to move a running clock backwards. Use `advert.zerohop` for one local signed discovery advert when you are ready to announce the repeater. `set repeat off` pauses ordinary forwarding when you need to stop it. [Stock CLI reference](../cli_commands.md)
+The `clock` display shows UTC to the minute. Matching displays can hide a one-second difference. Use `time <current-epoch-seconds>` to advance a slow clock. The firmware refuses to move a running clock backwards. Use `advert.zerohop` for one local signed discovery advert when you are ready to announce the repeater. `set repeat off` pauses ordinary forwarding when you need to stop it. [Stock CLI reference](../cli_commands.md)
 
 ## Set up Bluetooth and USB companions
 
@@ -62,22 +62,17 @@ A stock client uses its existing key and ordinary MeshCore messages. Admin acces
 
 ## Choose and verify an operating mode
 
-| Mode | What to verify with stock clients | How to use it |
-| --- | --- | --- |
-| **Normal** | Eligible stock group text can still forward. Type, category, airtime, channel settings, and attributable denies still apply. | `rules mode normal`, then `rules status`. Send an ordinary test message and check forwarding. |
-| **Protected** | Unattributable transit, including stock private-channel group text, is held. An eligible new signed advert enters probation at zero. An approved admin can still contact the repeater. | `rules mode protected`, then `rules status`. Have the new client send a fresh signed advert. Check `rules device client <client-key>` and `rules drops`. |
-| **Locked** | Eligible attributable traffic requires an explicit local allow and still follows any deny. Stock group text stays unattributable. | Add needed client and repeater allows first. Run `rules mode locked`, then verify `rules status` and the intended key decisions. Check administrator access before disconnecting USB. |
+Read `rules status` for the repeater policy and `auth status` for the protocol. Configure the [network, scope, identities and approvals](mode-setup.md#prepare-local-trust) before activation.
 
-```text
-rules add allow client <approved-client-key> local
-rules add allow repeater <approved-repeater-key> local
-rules device client <approved-client-key>
-rules mode locked
-rules status
-rules drops
-```
+| Profile | Repeater | Client | Expected result |
+| --- | --- | --- | --- |
+| Normal | Disable active signed services before `rules mode normal`. | Stock send and receive | Eligible ordinary traffic follows configured filters. |
+| [Protected](mode-setup.md#protected-with-local-trust) | `rules mode protected`, then `auth hop protected` | `auth hop protected` | Local ingress requires an approved client. An unlisted signed relay may forward. |
+| [Secure](mode-setup.md#secure-with-local-trust) | `rules mode locked`, then `auth hop secure` | `auth hop secure`, then pin each approved final repeater | Each receiving relay also checks the previous relay's key and Secure declaration. |
 
-Use `rules mode normal` to restore ordinary transit. If a development subnet is already configured, check `rules subnet mode` for the effective mode. A stricter signed setting can still apply. Leave named subnets unset for standalone First Alpha operation.
+Check the reported mode and scope at both ends. Test each direction separately. To switch profiles, follow [rollback](mode-setup.md#prepare-local-trust) before changing the underlying rules mode. An active hop profile blocks policy-mode changes. The companion OLED toggle pauses or resumes the configured profile without changing the repeater.
+
+The probation controls below apply to adverts and enrollment. Signed ingress always requires explicit approval.
 
 ### Probation and temporary enrollment freeze
 
@@ -230,7 +225,7 @@ flowchart TD
 
 ```text
 set name Example Room
-set radio 869.618,62.5,8,8
+set radio <frequency-MHz>,<bandwidth-kHz>,<SF>,<CR-denominator>
 set guest.password <room-password>
 advert.zerohop
 ```
@@ -248,67 +243,6 @@ get admin.advert 0
 
 Read every returned advert part in order. `set admin.enabled off` disables the adapter. The compact LoRa-E5 Mini target omits the room and private neighbour notifications. [Contact export and room limits](hardened-repeater-cli.md#optional-administration-room)
 
-## Run the isolated authenticated group-text pilot
+## Field checks
 
-Use the dedicated pilot profile for the two repeaters and Wio companion endpoints. First provision the isolated private fixture and pin the four USB identities in a private config. The pilot requires a USB host to configure the temporary author, peer, and scope. Ordinary Bluetooth and USB companion release targets use the stock messaging protocol.
-
-*The report must show distinct ingress, both directed repeater transmissions, and one delivery.*
-
-```mermaid
-sequenceDiagram
-  accTitle: The report must show distinct ingress, both directed repeater transmissions, and one delivery
-  participant S as Pilot sender
-  participant A as R1
-  participant B as R2
-  participant D as Pilot recipient
-  S->>A: Signed ingress
-  A->>B: Directed handoff
-  B->>D: Directed handoff
-  Note over D: One verified application delivery
-```
-
-```sh
-bash build.sh build-firmware-assets --profile pilot --list
-./scripts/hil/bench.sh run --suite public-pilot --pilot-recipient \
-  --pilot-mode normal --isolated-rf --config <private-recipient-config> \
-  --report <report-path>
-```
-
-Install and pin the pilot recipient before using `--pilot-recipient`. Run in `protected` or `locked` to exercise explicit local allows. Verify separate ingress, both repeater handoffs, and one verified application delivery in the report. The supported fixture, firmware install commands, and cleanup are in the [pilot runner guide](https://github.com/WarDaddyLT/MeshCore-Hardened/tree/main/scripts/hil#isolated-authenticated-message-pilot). [Stock and pilot messaging differences](meshcore-differences.md#messaging-and-protocol-changes)
-
-## Try shared policy and subnet onboarding in a lab
-
-These features are implemented for post-Alpha development. Use a private test setup and the same randomly generated sync key on both participants. For a domain example, set both to `rules domain example-ops`. On each repeater set `rules sync.key <32-hex-sync-key>` and `rules trust <other-repeater-key>` over USB. Grant R1's publisher key on R2 before asking R2 to accept R1's rules.
-
-*Post-Alpha policy exchange requires both a trusted link and an authorized issuer.*
-
-```mermaid
-flowchart LR
-  accTitle: Post-Alpha policy exchange requires both a trusted link and an authorized issuer
-  U["Set up private lab trust and scope over USB"] --> P["Authenticate peer session"]
-  P --> S["Send signed scoped policy"]
-  S --> R["Read back rules or verify staged snapshot"]
-  R -.-> A["Onboarding only<br/>Review and commit before forwarding"]
-```
-
-```text
-rules publisher grant global <r1-key>
-rules peer connect domain <other-repeater-key>
-rules peer status domain <other-repeater-key>
-rules sync status
-```
-
-Wait for `peer=authenticated` on both ends. On R1, run `rules add deny client <test-client-key> global:example-ops`, then `rules sync`. Check `rules list` on R2. Delete the rule by its ID on R1 and check that R2 applies the deletion. For scoped regional rules, set up matching routing regions and use `rules region <region>` and the regional publisher grant. Grant `rules relay allow <peer-key>` on a receiver when that peer should relay a different origin's rules. Use `rules checkpoint global` or `rules checkpoint region` on the origin to compact shared deletions. Use `rules publisher retire <scope> <key>` only when deliberately retiring that publisher on the receiving repeater. [Policy scope and transfer checks](hardened-repeater-cli.md#shared-policy)
-
-For the subnet workflow, first use `rules subnet example-lab` over USB. This holds transit. Apply the intended initial policy, then review and commit it. Use the actual token returned by `rules onboarding review`.
-
-```text
-rules onboarding
-rules onboarding review
-rules onboarding commit <review-token>
-rules onboarding
-```
-
-If another approved repeater should supply policy, authenticate a `subnet` peer session and authorize the provider for the needed scopes. On the joining repeater run `rules onboarding peer fetch <provider-key>`, then `rules onboarding peer` until the snapshot stages. Review and commit it using the same commands. Use `rules onboarding peer cancel` if the transfer must be restarted. A staged snapshot alone leaves forwarding held.
-
-On a configured subnet publisher, use `rules publisher grant subnet <publisher-key>` on participating nodes before publishing with `rules subnet mode protected`. Use `rules subnet sync` to queue the current signed mode. A peer with an authenticated subnet session can request readback using `rules subnet peer query <peer-key>` and then `rules subnet peer <peer-key>`. Verify the revision and reported effective mode. [Manual and peer onboarding](hardened-repeater-cli.md#manual-onboarding)
+Use [the OLED page](mode-setup.md#wio-oled-controls) to distinguish access from forwarding, and use recipient acknowledgements for private delivery. A silent relay leaves authorization unconfirmed. Verify UTC, scope, both directions of trust and the restart bound before changing policy. See [field limitations](alpha-backlog.md).

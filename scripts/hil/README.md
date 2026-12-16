@@ -1,6 +1,8 @@
-# Four-device actor bench
+# Hardware test runners
 
-Use the [physical LoRa test matrix](../../docs/hardened/physical-test-matrix.md) for First Alpha scenarios and expected outcomes. The [Alpha test report](../../docs/hardened/alpha-test-report.md) records completed and outstanding runs.
+For the **hop-by-hop Alpha** use the [five-device USB runner](five-device.md), [results](../../docs/hardened/five-device-test-report.md) and [isolated RF plan](../../docs/hardened/physical-test-matrix.md). The actor bench and [directed Public pilot](authenticated-public-enrollment.md) below exercise separate fixtures. Their results cannot establish Protected or Secure operation on the Alpha.
+
+## Four-device actor bench
 
 The actor scenario checks whether two Hardened repeaters drop a banned device's signed advert while continuing to forward an ordinary, non-banned companion's advert. It uses the standard MeshCore Companion protocol on ADMIN and stock MeshCore USB Companion firmware on ACTOR. The run transmits five ordinary adverts and uses the repeaters' USB consoles to apply and remove two temporary local denies.
 
@@ -187,8 +189,26 @@ Build the two repeater pilot environments and the pilot companion environment fo
 
 Run `bench.sh run --suite public-pilot --pilot-recipient --pilot-mode <mode> --isolated-rf --config <recipient-config> --report <report>`. The runner establishes a separate directed session from the final repeater to the recipient. The recipient verifies the last link, original signature, author counter, and private channel before showing the text. The report checks that the receiving application observed exactly one matching message and that both repeater admissions and the final handoff were recorded.
 
-On the first bench install the e-ink reported a different MeshCore identity. The `--observer` option authorizes restoring its anonymous name, radio settings, and private channel on the same pinned USB serial and records the new key in the output config. Existing ADMIN grants on the repeaters still refer to the old key until an administrator updates them. The pilot provisions its own temporary author grant from the current pin.
-
-Run `180d8f6679f74bdd91f0fb2b7a6a913d` passed on firmware `87cda394183f753a3a2644be33f5a35fabee5c1f` at 869.618 MHz, 62.5 kHz, SF8, CR 4/8. R1 recorded one authenticated client ingress and one queued handoff. R2 recorded one authenticated handoff and zero client ingresses, with the same author counter. Both pilot sessions were cleared. The stock OLED companion was present for preflight.
+If the diagnostic install reports a different MeshCore identity, verify the USB pin before continuing. The `--observer` option authorizes restoring its anonymous name, radio settings, and private channel on the same pinned USB serial and records the new key in the output config. Existing ADMIN grants on the repeaters still refer to the old key until an administrator updates them. The pilot provisions its own temporary author grant from the current pin.
 
 Run `bench.sh run --suite enrollment-policy --isolated-rf --config <config> --report <report>` with the same setup and a pinned stock OLED whose inbox is reserved for tests. The runner verifies both repeater modes and ACLs after testing, disables its temporary enrollment passwords, and removes temporary contacts. Pass `--enrollment-free-contact-slots` only on a disposable stock companion. This option can permanently remove up to two existing contacts outside the pinned fixture to make room for the repeater contacts.
+
+## Wio local trust over USB
+
+Use three dedicated Wio Tracker L1 Pro OLED boards with recovery images and verified USB identities. This diagnostic exchanges test frames over USB only. It never uses the board's production identity or filesystem. It excludes the radio driver from packet movement and uses a synthetic clock. Do not select this build as a companion update.
+
+From the repository root, build a temporary project configuration outside the standard suite.
+
+```sh
+lab_config="$(mktemp)"
+cat platformio.ini scripts/hil/wio_hop_bench.ini > "$lab_config"
+pio run --project-conf "$lab_config" -e WioTrackerL1_hop_bench
+```
+
+Record the SHA-256 of the resulting application ZIP. With authorization, apply the application-only DFU ZIP on each bench device. Leave the bootloader, SoftDevice and data volumes intact. Run the following command using the three matched serial ports in order. The runner requires PySerial. It checks the diagnostic version before creating ephemeral identities. Restart all three diagnostics before repeating a run.
+
+```sh
+python3 scripts/hil/wio_hop_bench.py "$PORT_A" "$PORT_B" "$PORT_C"
+```
+
+After testing restore each saved application, verify the expected version and identity, and check storage, mode and idle state. See the [laboratory protocol and results](../../docs/hardened/hop-lab.md) for what the timing samples cover.

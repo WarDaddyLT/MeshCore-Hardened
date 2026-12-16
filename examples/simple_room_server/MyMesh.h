@@ -4,6 +4,9 @@
 #include <Mesh.h>
 #ifdef MESHCORE_AUTH_FLOOD
 #include <helpers/AuthFlood.h>
+#ifdef MESHCORE_HOP
+#include <helpers/HopEndpoint.h>
+#endif
 #endif
 
 #if defined(NRF52_PLATFORM)
@@ -96,6 +99,25 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   FILESYSTEM* _fs;
 #ifdef MESHCORE_AUTH_FLOOD
   mesh::f1::Service _auth;
+#ifdef MESHCORE_HOP
+  mesh::hop::Endpoint _hop;
+  bool hopReady();
+  void onHopFrame(const mesh::Packet& p) override;
+  mesh::hop::Handoff _outgoingHop{};
+#endif
+  void authFinished(mesh::Packet* p, bool sent) {
+#ifdef MESHCORE_HOP
+    if (p->auth_job == mesh::hop::status::Job) {
+      _hop.control.finish(*p);
+      return;
+    }
+    if (p->auth_job == mesh::hop::Transmit::Job) {
+      _hop.tx.finish(*p, sent);
+      return;
+    }
+#endif
+    _auth.completed(*p, sent);
+  }
   bool authScope(const char* name, TransportKey& key);
   bool authReady(TransportKey& key);
   bool permitAuthTransmit(const mesh::Packet& p) override;

@@ -147,6 +147,11 @@ void ST7789Display::drawRect(int x, int y, int w, int h) {
   display.drawRect(x*SCALE_X + X_OFFSET, y*SCALE_Y + Y_OFFSET, w*SCALE_X, h*SCALE_Y);
 }
 
+SplashRows ST7789Display::drawSplashLogo(const uint8_t* bits, bool twoLines) {
+  return rasterSplash(bits, int(128 * SCALE_X), int(64 * SCALE_Y), SCALE_Y, 20, twoLines,
+      [this](int x, int y, int w, int h) { display.fillRect(x + X_OFFSET, y + Y_OFFSET, w, h); });
+}
+
 void ST7789Display::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
   // Calculate the base position in display coordinates
   uint16_t startX = x * SCALE_X + X_OFFSET;

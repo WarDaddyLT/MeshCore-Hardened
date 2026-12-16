@@ -1,169 +1,71 @@
-# MeshCore Hardened project goals
+# Hop-by-hop trust in MeshCore Hardened
 
-For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+[Configure repeaters and clients by mode](mode-setup.md) · Setup, verification and rollback
 
-## Why this project exists
+Each repeater decides locally whose traffic it will forward. Recipients independently verify the original author. Operators need no central registry or shared membership database. Standard images include local trust. Operators [activate it explicitly](mode-setup.md#prepare-local-trust).
 
-People use MeshCore to communicate. A legitimate user should still be able to send a message when another device spams the mesh, floods it with data, or consumes forwarding capacity because it is misconfigured. Operators need a way to exclude disruptive devices and keep their traffic from spreading through the repeaters they manage.
+## Implementation status
 
-*A managed repeater makes the forwarding decision at the boundary it controls.*
+The Alpha supports signed channel text through a repeater, [addressed private messages](hop-lab.md#addressed-peer-traffic) and [direct status reports](hop-lab.md#direct-status-exchange). Repeater operators inspect approvals with `rules list client` and `rules list repeater`. The unfiltered view includes shared policy and denies. Existing F1 installations keep their configuration until an explicit switch.
 
-```mermaid
-flowchart LR
-  accTitle: A managed repeater makes the forwarding decision at the boundary it controls
-  A["Legitimate traffic"] --> R{"Managed repeater"}
-  B["Disruptive or misconfigured traffic"] --> R
-  R -->|Eligible| N["Managed neighbours"]
-  R -->|Blocked or over budget| D["Local drop"]
-  U["Unmanaged radios"] -.-> N
-```
+The [receiver](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/HopProof.h) rejects messages issued at or before initialization, in the future or at least 120 seconds ago. It keeps up to 16 accepted digests. A full table can reject legitimate traffic until entries expire. The [persistent restart bound](hop-lab.md#restart-protection-for-signed-group-text) can delay operation after reboot. The [five-device report](five-device-test-report.md#controlled-clock-comparison) demonstrates why UTC must agree at every hop.
 
-## Main goals
+## How a message crosses the network
 
-1. **Keep harmful devices and traffic out of the managed network.** Give operators effective ways to ban abusive or disruptive clients and repeaters, block unwanted traffic regardless of attribution, and restrict forwarding by operating mode. A replacement key starts with no trust. Apply the same standards to intentional abuse and misconfigured equipment.
-2. **Keep legitimate users communicating during abuse and retaliation.** Contain harmful traffic near where it enters and preserve service for legitimate traffic. If interference prevents reception in one area, keep the rest of the managed network operating.
-3. **Keep legitimate messaging available in Protected and Locked subnets.** Give managed repeaters and receiving clients a way to verify the original author of each protected message. Apply device bans, probation, allowlists, and fair-use limits to verified credentials so permitted users can continue messaging during an incident.
+Consider a message travelling from Alice through R1, R2 and R3 to Bob in Secure mode.
 
-The managed network consists of the repeaters running Hardened. It may be the entire forwarding network or a segment of a wider MeshCore mesh. First Alpha preserves the stock MeshCore app and companion firmware for ordinary traffic in Normal. It also includes a single-frame authenticated Public group-text pilot that uses updated companion firmware and managed repeaters. Administrators may flash dedicated companion firmware for management. The repeaters enforce policy even when no administrator is online.
-
-First Alpha operators enter and verify local policy, enrolled client keys, and trusted repeater peers on each standalone managed repeater through the authorized admin CLI. Named subnet membership, subnet onboarding, and automatic policy propagation are post-Alpha milestones. Operators can still isolate an affected part of the network by applying local modes and rules to the relevant repeaters.
-
-Use the [community Alpha guide](f1-review.md) and [Alpha test report](alpha-test-report.md) to track which goals have working firmware and hardware evidence.
-
-## Threats and remedies
-
-*The strongest available evidence determines which containment control can apply.*
-
-```mermaid
-flowchart TD
-  accTitle: The strongest available evidence determines which containment control can apply
-  A["Unwanted traffic reaches a managed repeater"] --> E{"Can the repeater attribute this frame?"}
-  E -->|Verified full key| K["Apply local deny or trust policy"]
-  E -->|Unattributable| C["Apply packet, channel, or category controls"]
-  K --> B["Respect the repeater's forwarding budgets"]
-  C --> B
-  I["Local RF interference"] -.-> R["Reception may still be disrupted"]
-```
-
-| Threat | How we intend to respond |
+| Device | Decision on this journey |
 | --- | --- |
-| **Flooding with text, data, discovery, anonymous requests, or other packet types** | Let operators allow, limit, or drop specific packet types and broader categories. Give categories separate forwarding budgets within a common airtime limit so pressure in one category leaves capacity for others. Keep the existing SaveMeshcore filters available. |
-| **Persistent spam or unwanted traffic from misconfigured devices** | Apply the narrowest effective packet, channel, region, or sustained-rate restriction. Ban the device when its identity and activity can be verified. Use traffic-level controls when the sender cannot be attributed. |
-| **Ban evasion through new keys or many apparent identities** | Maintain persistent full-key denylists for clients and repeaters in all modes. In Protected mode, put new verified keys on a 72-hour probation and cap their combined traffic. Switch to Locked mode when only allowlisted keys should participate. |
-| **Impersonation or replay** | Verify authorship and freshness for each protected message, deduplicate repeated packets, and reject stale management and policy changes. Base trust and bans on verified evidence. Nicknames, short path hashes, and channel membership carry no sender authority. |
-| **Abuse by an approved client or repeater** | Keep traffic limits in force for approved devices. Let operators revoke a client credential, repeater peer trust, or policy publishing authority. Preserve the original author proof across hops so a relay cannot authenticate a message on a client’s behalf. |
-| **Traffic amplification, routing loops, or malformed packets** | Check frame structure, duplicates, paths, hops, and loops across forwarding paths. Bound queues and expensive packet processing so legitimate traffic retains room to move. |
-| **Local RF interference or jamming** | Keep unaffected repeaters operating independently and limit the spread of harmful traffic that can be received and forwarded. Recovery inside an affected area may require alternate coverage or a coordinated channel change. |
+| Alice | Signs the original message with her own identity. |
+| R1 | Checks Alice's signature and local client permission. Signs the outgoing handoff. |
+| R2 | Checks Alice's original signature, R1's handoff and R1's local repeater permission. Signs its own handoff to replace R1's. |
+| R3 | Checks Alice's original signature and the handoff from locally trusted R2. Applies its own forwarding rules. |
+| Bob | Checks the final handoff and verifies Alice's original signature. Shows separately whether he personally trusts Alice's full key. |
+
+R2 need not enroll Alice. For replies, configure the corresponding trust relationships in the reverse direction. Local approval is directional. A name, short path hash or shared channel key cannot grant permission.
+
+The author signs the content and its context, including scope, destination or channel, message identity and freshness. A relay may change routing information while preserving the original signed content. Each handoff authenticates the current sender and routing information. The recipient cannot reconstruct a verified history of every hop or prove physical proximity from a signature.
 
 ## Repeater operating modes
 
-Every mode applies the same persistent client and repeater denylists. A deny takes precedence over probation status or an allowlist entry. Packet filters and airtime limits apply in every mode.
+Use the [operator guide](operator-guide.md#choose-and-verify-an-operating-mode) to configure these profiles.
 
-*All modes share the deny decision and forwarding limits.*
+| Decision | Normal | Protected | Secure |
+| --- | --- | --- | --- |
+| Ordinary application forwarding | Stock behavior with configured filters and limits | Excluded | Excluded |
+| First repeater receiving a client transmission | Stock behavior | Manually approved client | Manually approved client |
+| Relayed message | Stock behavior | Verify handoff without requiring local relay approval | Verify handoff and require local relay approval |
+| Original author signature | Stock behavior | Required | Required |
 
-```mermaid
-flowchart TD
-  accTitle: All modes share the deny decision and forwarding limits
-  A["Candidate passes packet filters"] --> D{"Verified key denied?"}
-  D -->|Yes| X["Drop"]
-  D -->|No| M{"Local mode"}
-  M -->|Normal| N["Legacy traffic can qualify"]
-  M -->|Protected| P["Verified source and applicable allowance"]
-  M -->|Locked| L["Verified source with explicit allow"]
-  N --> Q["Airtime and other forwarding limits"]
-  P --> Q
-  L --> Q
-```
+Protected cannot establish that an unknown relay actually checked the originating client. A sender can generate another key and claim to be a relay. Choose Secure throughout a network that depends on client admission. Secure requires a signed Secure declaration from each approved forwarding neighbour. A compromised relay can falsely claim compliance. A reported mode cannot prove honest enforcement.
 
-| Mode | What the repeater forwards |
-| --- | --- |
-| **Normal** | Traffic that passes ordinary forwarding checks and filters, including stock traffic without a verifiable sender. Attributable traffic from a banned key is dropped. |
-| **Protected** | Traffic from verifiable, non-banned sources. A new key may enter probation when the repeater receives its first fresh, verifiable packet. Its forwarding allowance starts at zero and grows over 72 hours. Unattributable traffic is dropped. |
-| **Locked** | Traffic from a verified client or repeater explicitly on the allowlist and absent from the denylist. A newly seen key cannot gain forwarding access by waiting or sending traffic. Unattributable traffic is dropped. |
+Authenticated traffic must never silently fall back to ordinary text, even during routing retries. If an authenticated operation is unsupported, the client must report that limitation. Changing back to Normal is an explicit choice.
 
-The repeater can handle packets used to establish identity locally under separate limits. Identity verification is required to attribute traffic to a specific key. Any packet can be dropped without identifying its sender.
+## Local containment and field maintenance
 
-### Protected mode probation
+Operators manually add and remove full identities on each repeater. Client, repeater and administrator permissions are separate. An applicable deny overrides an allow. Unknown senders receive no pending enrollment slots or permanent records. A new key needs its own approval. Bound verification work, temporary packet storage and airtime across all senders so rotating keys cannot evade every limit. Saturation can still disrupt service.
 
-The forwarding allowance, or karma, grows linearly with time since the first fresh, verifiable packet from the new key. Sending more traffic earns no extra allowance.
+A compromised trusted relay can admit unauthorized clients, drop traffic or misreport its status. It cannot sign as an uncompromised author. To isolate a relay, the maintenance team should take these steps.
 
-*The ramp measures the share of otherwise eligible traffic before other limits.*
+1. Confirm the full compromised key and identify every neighbor that accepts it. Check for separate administrative permissions.
+2. Establish an alternate management path where possible. Have each neighbor deny the key, revoke any separate access and recheck queued traffic before sending.
+3. Read back the effective decision on each repeater and verify it survives restart. Track unreachable devices separately. A local change leaves other repeaters' policies intact.
+4. Use physical USB recovery if a route is lost. Verify replacement identities independently before granting access.
 
-```mermaid
-flowchart LR
-  accTitle: The ramp measures the share of otherwise eligible traffic before other limits
-  A["First verified reception<br/>0%"] --> B["24 hours<br/>One-third"]
-  B --> C["48 hours<br/>Two-thirds"]
-  C --> D["72 hours onward<br/>Full allowance"]
-```
+### Remote CLI changes
 
-| Time since first verified reception | Share of otherwise eligible traffic permitted for forwarding |
-| --- | --- |
-| First reception | 0% |
-| 24 hours | One-third |
-| 48 hours | Two-thirds |
-| 72 hours onward | 100%, subject to normal filters, rate limits, and airtime limits |
+**[Backlog A01](alpha-backlog.md).** Use local USB during Alpha. The following is the target behaviour for future releases.
 
-Keep both per-device limits and a shared limit for all probationary devices. A ban takes precedence over the allowance, and a replacement key earns nothing from the old one. Preserve enough state across reboots to enforce probation. An unreliable clock must never shorten it.
+A technician must be able to administer a remote repeater through authorized intermediate repeaters. The relays forward encrypted requests and replies under the same admission, scope, replay and airtime rules as other authenticated traffic. Only the addressed device executes a command. It checks the technician's full identity, current local privileges and request freshness. Grant each technician individual administrative access only where needed.
 
-Stock legacy group traffic carries no sender identity a transit repeater can verify. Protected and Locked modes therefore drop those packets even when an approved stock client sent them. Normal preserves stock group messaging with packet and category controls. In the First Alpha Public pilot, capable clients supply the proof required for per-device decisions in strict modes. Eligible new credentials follow the 72-hour probation in Protected. Replacement keys require separate approval and start with their own trust state. Hardened controls its own forwarding and services. Local RF saturation can still prevent reception.
+Bind the authenticated result to the target, request and applied configuration revision. A route change may cut off the reply even after a successful write. Try another permitted route and read back the effective state before retrying. A timeout leaves the outcome unknown. A duplicate request must never repeat a write, including after a restart. No management exception permits a revoked handoff.
 
-### Subnet mode policy
+### What the client can show
 
-A subnet is a named group of managed repeaters that share an operating-mode policy. Subnets work like regions in that both distribute policy to a defined group. Subnets have their own configuration, explicit membership, and policy identifiers. Region and subnet scopes are independent. Subnet mode updates apply only to members of the named subnet, and region updates operate within their own scope.
+The [Wio Tracker L1 Pro OLED page](mode-setup.md#wio-oled-controls) separates the local toggle, selected repeater, reported mode, access decision, last transmission and evidence age. Only fresh authenticated evidence from the selected verified identity can establish ALLOWED or DENIED. Silence leaves access UNCONFIRMED. Show NO REPLY, UNVERIFIED or STALE as appropriate. STOCK ONLY requires explicit evidence. FORWARDED describes that repeater's action. End-to-end delivery needs separate recipient evidence.
 
-*Post-Alpha subnet membership lets operators restrict one group independently.*
+## Compatibility and evidence
 
-```mermaid
-flowchart TD
-  accTitle: Post-Alpha subnet membership lets operators restrict one group independently
-  A["Authorized operator"] --> B["Affected subnet<br/>Locked"]
-  A --> C["Neighbour subnet<br/>Normal"]
-  B --> D["Its managed members"]
-  C --> E["Its managed members"]
-```
+Preserve stored identities, rules, settings and replay state on upgrade. Keep existing F1 behavior identifiable until an operator explicitly migrates. Changing the Locked label alone cannot provide Secure semantics. Do not silently convert a shared roster into local trust or export authenticated messages as stock traffic.
 
-Administrators assign Normal, Protected, or Locked to each subnet. This lets them lock an affected subnet while neighbouring subnets continue operating in Normal.
-
-### Authenticated policy propagation
-
-Managed repeaters authenticate one another for policy exchange using provisioned full repeater keys and freshness checks. A nearby signed advert can identify its signer. Policy exchange requires a configured trust relationship.
-
-*A receiving repeater checks both peer trust and the policy issuer's authority.*
-
-```mermaid
-flowchart LR
-  accTitle: A receiving repeater checks both peer trust and the policy issuer's authority
-  I["Authorized publisher"] --> S["Signed revision"]
-  S --> P["Authenticated peer relay"]
-  P --> R{"Receiver checks issuer, scope, and revision"}
-  R -->|Valid| C["Commit and report applied"]
-  R -->|Rejected| K["Keep last valid policy"]
-```
-
-Each receiving repeater independently verifies the original policy signature, the issuer’s authority for the scope, and the revision before persisting and applying the update. A trusted peer can relay a policy, but relay permission gives it no authority to issue policy. Apply subnet mode changes only within their named subnet. Missed updates are reconciled when members reconnect. Until then, members keep their last valid policy.
-
-Make applied mode and revision available through authenticated, on-demand peer status. A repeater reports a change as applied only after committing it. For peers that have given no fresh confirmation, operators see stale or unknown status. Ordinary stock traffic continues to follow the configured forwarding mode.
-
-### Authenticated messaging
-
-Start with single-frame authenticated Public group text in First Alpha. Bind the message to its enrolled author, channel and scope, type, and freshness. Managed repeaters and capable receiving clients independently verify the author’s proof. Authenticate each directed repeater handoff separately and retain the original proof across managed hops. Each repeater applies locally committed authorization, revocation, and forwarding limits. A revoked credential stops participating where the operator has applied the revocation.
-
-[Signed channel text](authenticated-flood.md) supports private groups. Direct messages and other payload classes retain their existing formats.
-
-## General hardening
-
-- **Protect administration.** Keep the existing web and USB CLI workflows for approving admin keys. Normal also allows stock login to enroll a key when an admin password has been configured. Protected and Locked disable password-based enrollment while retaining access for enrolled keys. Have repeaters verify current authority, command scope, and freshness on every management action, including commands signed by a dedicated admin companion. Retain physical USB recovery.
-- **Keep policy local, durable, and reversible.** Default restrictions to the affected repeater. Share signed policy when an incident spans a managed segment and show which repeaters have applied it. Define predictable lockdown expiry and preserve revocations and deletions across reboots and delayed synchronization.
-- **Collect only the evidence needed to act.** Keep approved keys and trust decisions in bounded storage. Use bounded recent counters for fresh, authenticated activity and aggregate counters for unattributed traffic. Give operators enough information to identify and undo a mistaken restriction without keeping message histories or movement records.
-- **Preserve normal operation.** Keep the primary repeater identity and stock routing behavior. Bound CPU, RAM, flash writes, and airtime. Define safe recovery from storage failure, bad policy, and interrupted upgrades.
-
-## How we decide what matters
-
-Prioritize work that makes a ban harder to evade, reduces the spread of harmful traffic, or preserves legitimate communication. Management interfaces and optional features earn their place by helping operators achieve those outcomes.
-
-Measure legitimate stock-client message delivery and delay before, during, and after controlled abuse. Compare Hardened against the pinned SaveMeshcore baseline under the same RF settings and load. Verify that Normal preserves stock group traffic, Protected enforces the 72-hour schedule across reboots, and Locked admits only allowlisted keys. Test that bans stay in force across mode changes and any replacement key starts from zero in Protected. Verify subnet mode propagation through authenticated peers, rejection of stale or unauthorized updates, isolation between subnets, and reconciliation after a partition. Set acceptance thresholds before testing. A higher drop count alone cannot show that users could still communicate.
-
-For authenticated messaging, demonstrate on the four-device bench that an enrolled client’s protected message crosses both repeaters, a revoked client’s protected message stops when both repeaters have applied the ban, and the enrolled client continues communicating. Record route evidence, delivery, delay, and the cost in bytes, airtime, and device resources.
-
-The [README](https://github.com/WarDaddyLT/MeshCore-Hardened#readme) describes the current firmware. The [community Alpha guide](f1-review.md) records work in progress and validation evidence.
+See the [current evidence](five-device-test-report.md), [optional RF checks](physical-test-matrix.md) and [Alpha backlog](alpha-backlog.md). Signed delivery does not guarantee confidentiality, availability or physical adjacency. Maximum payloads across every path, hardware power-loss recovery and RF latency remain open.

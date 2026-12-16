@@ -14,7 +14,7 @@
 #define POWEROFF_DELAY 3000
 
 
-void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version) {
+void UITask::begin(NodePrefs* node_prefs, const char* /*build_date*/, const char* firmware_version) {
   _prevBtnState = HIGH;
   _auto_off = millis() + AUTO_OFF_MILLIS;
   _started_at = millis();
@@ -25,23 +25,13 @@ void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* fi
   user_btn.begin();
 #endif
 
-  // strip off dash and commit hash by changing dash to null terminator
-  // e.g: v1.2.3-abcdef -> v1.2.3
-  char *version = strdup(firmware_version);
-  char *dash = strchr(version, '-');
-  if(dash){
-    *dash = 0;
-  }
-
-  // v1.2.3 (1 Jan 2025)
-  snprintf(_version_info, sizeof(_version_info), "%s (%s)", version, build_date);
-  free(version);
+  splashVersion(_version_info, sizeof(_version_info), firmware_version);
 }
 
 void UITask::renderCurrScreen() {
   char tmp[80];
   if (millis() < _started_at + BOOT_SCREEN_MILLIS) { // boot screen
-    drawHardenedSplash(*_display, "Repeater");
+    drawHardenedSplash(*_display, "Repeater", _version_info);
   } else if (_powering_off_at > 0) {
     drawHardenedSplash(*_display, "Turning OFF");
   } else {

@@ -1,15 +1,19 @@
 # MeshCore Hardened documentation
 
-[Community Alpha](hardened/f1-review.md) includes opt-in [signed multihop](hardened/authenticated-flood.md). The companion still uses normal channel-text commands. Author verification requires the signed radio profile and an enrolled key.
+[Configure repeaters and clients by mode](hardened/mode-setup.md) · Setup, verification and rollback
 
-See the [Hardened project documentation](hardened/readme.md) for the project goals, operator guides, firmware catalog, protocol plans, test evidence, and release notes.
+Start with the [local trust model](hardened/project-goals.md), [firmware catalog](hardened/firmware-catalog.md) and [operator guide](hardened/operator-guide.md). Review the [Alpha limitations](hardened/alpha-backlog.md) and [five-device evidence](hardened/five-device-test-report.md) before field testing.
+
+[All Hardened guides](hardened/readme.md) · [Release process](release/README.md) · [Wio OLED preview](hardened/mode-setup.md#wio-oled-controls)
+
+The following references describe the underlying MeshCore protocols and tools. Signed profiles have additional restrictions. Use the mode guide for Hardened configuration.
 
 ## MeshCore operation and documentation
 
 | Document | What it covers |
 | --- | --- |
 | [Baseline MeshCore CLI](cli_commands.md) | Shared commands for repeaters, room servers, and sensors, with links to Hardened overrides. |
-| [MeshCore FAQ](faq.md) | General setup and routing answers with Hardened-specific differences called out. |
+| [MeshCore FAQ](faq.md) | Alpha setup, compatible profiles, local trust, clock errors and delivery evidence. |
 | [Radio presets](radio_presets.md) | Upstream app preset format and the relationship between presets and configured bench parameters. |
 | [nRF52 power management](nrf52_power_management.md) | Board-specific low-voltage protection, wake sources, and shutdown diagnostics. |
 | [Build the docs locally](docs.md) | MkDocs setup, local preview, and strict link validation. |

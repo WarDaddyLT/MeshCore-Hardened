@@ -1,6 +1,17 @@
 # MeshCore Hardened repeater CLI
 
-For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+[Configure repeaters and clients by mode](mode-setup.md) · Setup, verification and rollback
+
+**Read both layers.** `rules status` shows the repeater policy. `auth status` shows the selected protocol. Configure [client and repeater approvals](mode-setup.md#prepare-local-trust) before activating a profile over USB.
+
+| Desired profile | Policy command | Activation |
+| --- | --- | --- |
+| Protected | `rules mode protected` | `auth hop protected` |
+| Secure | `rules mode locked` | `auth hop secure` |
+
+There is no `rules mode secure` command. Use `auth hop off` before changing the policy. To return to Normal, keep F1 disabled and run `rules mode normal`. Check `auth hop clock` for the restart floor. Remote signed administration is [deferred](alpha-backlog.md). Plan for USB access.
+
+The Protected and Locked sections below describe the underlying policy for adverts, enrollment and ordinary transit. Neither advert probation nor administrator access grants signed ingress.
 
 The existing MeshCore repeater CLI and SaveMeshcore filter commands are available alongside the commands below. The new features use the repeater's existing public identity for management. Configure the optional features from the USB serial console. The isolated secondary room identity starts disabled.
 
@@ -23,7 +34,7 @@ sequenceDiagram
   O->>R: Revoke the key when required
 ```
 
-Normal mode allows the stock remote login to enroll or promote a key through a configured admin password. Use `password <new-password>` to set it or `password` with no argument to clear it. Fresh installs have no admin password configured. Protected, Locked, and a temporary enrollment freeze block password-based enrollment or promotion. Previously enrolled administrators can still authenticate in all modes. Guest login follows its own permissions and freeze checks. [Physical C8 results](alpha-test-report.md)
+Normal mode allows the stock remote login to enroll or promote a key through a configured admin password. Use `password <new-password>` to set it or `password` with no argument to clear it. Fresh installs have no admin password configured. Protected, Locked, and a temporary enrollment freeze block password-based enrollment or promotion. Previously enrolled administrators can still authenticate in all modes. Guest login follows its own permissions and freeze checks.
 
 Use `get acl` on USB to review installed roles and `setperm <64-hex-public-key> 0` to revoke an entry. An unambiguous byte-aligned prefix also works for revocation. In Normal, rotate or clear the enrollment password if a revoked operator knows it.
 
@@ -49,6 +60,8 @@ flowchart TD
 rules status
 rules count
 rules list [cursor]
+rules list client [cursor]
+rules list repeater [cursor]
 rules show <rule-id-or-prefix>
 rules add allow client <64-hex-public-key> [scope]
 rules add deny client <64-hex-public-key> [scope]
@@ -63,6 +76,8 @@ rules rate <packets-per-minute>
 rules airtime [percent]
 rules drops [category]
 ```
+
+In standard builds, use `rules list client` and `rules list repeater` to inspect local approvals separately. Repeat the same command with the returned `next` cursor until `End`. Each view excludes shared grants, deleted entries and keys denied under either role. Both views are empty while storage recovery or onboarding prevents transit. Use plain `rules list` to inspect all active rules, including denies and shared policy. An approval does not grant CLI administration or enroll a key in F1.
 
 Scope defaults to `local`. Use `global:<domain>` or `region:<name>` after provisioning sync. Rule changes and explicit sync requests require physical USB or the mesh admin role. Read-only and read-write ACL users can inspect rules and status. Use full 32-hex-character rule IDs when deleting. Prefixes of at least eight hex characters work when unique across active rules and retained deletion records. A shared rule is deleted on its originating repeater. `rules list` returns one active rule per response. Pass the returned `next` value as the next cursor until the response is `End`.
 
@@ -240,7 +255,7 @@ neighbours reset
 
 Use the same 16-byte secret in the stock app's private channel. The repeater rejects the built-in Public key during setup. A previously saved Public key is reported as `channel=blocked` and cannot send notices. Configure and reset from USB. A verified zero-hop radio advertisement can queue a notice for a repeater or for a client enrolled with an allow rule. The table holds up to 32 identities per boot or deliberate reset. It sends at most one notice every five minutes. With a default transport region, notices use that region. Otherwise they are zero-hop. A signed advert authenticates its contents. MeshCore hop metadata describes the received route and cannot prove physical proximity against an RF replay.
 
-## First Alpha manual policy
+## Manual policy
 
 Keep a text copy of the intended CLI commands. Apply it line by line on each intended standalone repeater over the authorized admin CLI and check each reply before continuing. Use USB for initial management access. The Alpha procedure leaves named subnet membership unset and uses the local mode on each repeater.
 
@@ -266,9 +281,9 @@ rules add deny client <full-public-key> local
 
 Verify each device with `rules status`, `filter`, the specific `rules traffic` query, and `rules list`. A local rule gets its own ID on each repeater. Record each ID for later removal. Check for existing rules before reapplying a command list. Use `rules delete <id>` on each repeater to remove an old local rule. If the repeater already has a signed subnet mode from a development setup, check its effective mode with `rules subnet mode`.
 
-## Authenticated Public bench pilot
+## Scope of the following controls
 
-The dedicated `MESHCORE_PUBLIC_PILOT` builds use USB provisioning and temporary author and peer bindings. Ordinary repeater targets use the stock packet format. See the [pilot enrollment page](authenticated-public-enrollment.md) and [physical test matrix](physical-test-matrix.md) for the implemented scope and test workflow.
+Shared policy and optional administration rooms are separate from Alpha local trust. They are unnecessary for client admission or relay approval.
 
 ## Shared policy
 

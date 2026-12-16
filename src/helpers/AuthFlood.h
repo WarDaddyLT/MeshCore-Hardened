@@ -151,7 +151,7 @@ public:
 
   template <class Grant, class Scope> void command(const char *args, char *reply, const Identity &id,
                                                    char role, const char *mode, bool ready, bool frozen,
-                                                   bool physical, Grant grant, Scope scope) {
+                                                   bool physical, Grant grant, Scope scope, bool roomRelay = false) {
     bool relay = role == 'R';
     bool ok = store.healthy(id);
     const auto &c = config();
@@ -163,6 +163,14 @@ public:
       return;
     }
     if (!strcmp(args, "status")) {
+#ifdef MESHCORE_HOP
+      if (store.configuredHop()) {
+        snprintf(reply, 124, "hop=%s role=%c policy=%s scope=%.31s pins=%02x fs=ok export=0 tx=%s",
+                 store.configuredHop() == 2 ? "secure" : "protected", role, mode, c.scope, store.pins(),
+                 !store.hopMode() ? "stock" : relay ? "relay" : "signed");
+        return;
+      }
+#endif
       snprintf(reply, 124, "%s %c on=%u active=%u scope=%.31s n=%u fs=%s tx=%s rx=%s export=%u", mode, role,
                c.enabled, ready, c.scope, active, ok ? "ok" : "hold",
                relay        ? "relay"
@@ -177,6 +185,50 @@ public:
     }
     if (readStats(args, reply, physical)) return;
     strcpy(reply, "Err - invalid auth command or state");
+#ifdef MESHCORE_HOP
+    if (!strncmp(args, "hop ", 4)) {
+      if (!ok || stats.pending || !physical || role == 'S') return;
+      auto selected = store.configuredHop();
+      auto pins = store.pins();
+      const char* op = args + 4;
+      if (!strcmp(op, "clock")) {
+        snprintf(reply, 124, "restart_floor_utc=%lu", (unsigned long)store.restartFloor());
+        return;
+      }
+      if (!strcmp(op, relay ? "off" : "off stock")) {
+        if (!selected) return;
+        selected = pins = 0;
+      } else if (!relay && selected && !strcmp(op, "pause stock")) {
+        selected += 2;
+      } else if (!relay && selected && !strcmp(op, "resume")) {
+        if (!scope(c.scope)) return;
+      } else if (!strcmp(op, "protected") || !strcmp(op, "secure")) {
+        if (frozen || c.scope[0] != '#' || !scope(c.scope)) return;
+        selected = *op == 's' ? 2 : 1;
+        if (relay && !roomRelay && strcmp(mode, selected == 2 ? "locked" : "protected")) {
+          strcpy(reply, "Err - set matching rules mode first");
+          return;
+        }
+      } else if ((!relay || roomRelay) && selected && (!strncmp(op, "pin ", 4) || !strncmp(op, "unpin ", 6))) {
+        bool add = *op == 'p';
+        uint8_t key[32];
+        if ((add && frozen) || !hex(op + (add ? 4 : 6), key, 32) || id.matches(key)) return;
+        unsigned i = 0;
+        while (i < Capacity && (!c.members[i].active || memcmp(c.members[i].key, key, 32))) ++i;
+        if (i == Capacity) return;
+        if (add) pins |= 1u << i;
+        else pins &= ~(1u << i);
+        if (!store.hopMode()) selected += 2;
+      } else return;
+      if (c.enabled || c.exportText || c.signedTx || c.rx) {
+        strcpy(reply, "Err - disable F1, signed TX, RX and export first");
+        return;
+      }
+      cancel();
+      strcpy(reply, store.setHop(id, selected, pins) ? "OK" : "Err - check net, scope and storage");
+      return;
+    }
+#endif
     if (physical && !frozen && !strncmp(args, "recover ", 8)) {
       uint8_t freshNetwork[16];
       // After a damaged commit the previous N might itself be unreadable.
@@ -234,6 +286,12 @@ public:
       Utils::toHex(reply + strlen(reply), m.generation, 16);
       return;
     }
+#ifdef MESHCORE_HOP
+    if (store.configuredHop()) {
+      strcpy(reply, "Err - disable hop mode explicitly first");
+      return;
+    }
+#endif
     bool rotateSelf = false;
     auto &v = store.edit();
     if (!strcmp(args, "off")) {

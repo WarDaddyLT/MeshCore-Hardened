@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshCore Hardened · Splash review</title>
+<style>
+*{box-sizing:border-box}body{background:#101418;color:#e8edef;font:16px/1.5 system-ui;margin:0 auto;max-width:1550px;padding:24px}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(24px,4vw,44px);letter-spacing:-.04em}h2{font-size:20px}
+header p,article p{color:#acbdc9;max-width:84ch;overflow-wrap:anywhere}strong,summary{color:#8fddc1}
+nav{display:flex;flex-wrap:wrap;gap:14px;align-items:center;position:sticky;top:0;background:#101418f7;padding:18px 0}
+input,select{font:inherit;border:1px solid #485766;border-radius:6px;padding:8px;color:inherit;background:#1c242c}input[type=search]{width:min(360px,100%)}
+article{border-top:1px solid #34414d;padding:22px 0}.frames{display:flex;flex-wrap:wrap;gap:14px;margin:12px 0;overflow:auto}
+figure{background:#202931;border-radius:10px;padding:16px;text-align:center;flex:1}
+figcaption{font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;margin-bottom:12px}
+figure+figure figcaption{color:#8fddc1}img,canvas{image-rendering:pixelated;vertical-align:middle}
+summary{cursor:pointer}details{font:14px/1.7 monospace;overflow-wrap:anywhere;margin-top:8px}
+[data-review="1"] .note{color:#ffc991}
+</style>
+<header><strong>MESHCORE HARDENED &nbsp; / &nbsp; @version</strong><h1>Boot screen review</h1>
+<p>@title</p>
+<p>Current uses the firmware splash routine with simulated panel scaling and fonts. Proposals are layout studies only. These are upright host renders, not panel photographs. Physical offsets, colors, refresh and boot timing need device checks. The branded screen follows a separate “Loading…” or “Please wait…” message. Search by build name or driver.</p></header>
+<nav><input type="search" placeholder="Find a board, driver or role" aria-label="Filter">
+<select aria-label="Pixel zoom"><option value="1">1× pixels</option><option value="2" selected>2× pixels</option><option value="3">3× pixels</option><option value="4">4× pixels</option></select>
+<label><input type="checkbox"> Review flags only</label><span></span></nav>
+<main>@cards</main>
+<script>
+const [search,flag]=document.querySelectorAll('input'),zoom=document.querySelector('select');
+function update(){
+ let n=0;
+ for(const card of document.querySelectorAll('article')){
+  card.hidden=(flag.checked && card.dataset.review!=='1') || !search.value.toLowerCase().trim().split(/\s+/).every(t=>card.textContent.toLowerCase().includes(t));
+  if(!card.hidden)n++;
+ }
+ document.querySelector('nav span').textContent=n+' groups';
+ for(const img of document.images) drawPixels(img);
+}
+function drawPixels(img){
+ if(!img.naturalWidth || img.closest('article').hidden)return;
+ const ratio=window.devicePixelRatio || 1;
+ const factor=Math.max(1,Math.round(Number(zoom.value)*ratio));
+ let canvas=img.nextElementSibling;
+ if(!canvas){
+  canvas=document.createElement('canvas');
+  canvas.setAttribute('role','img');
+  canvas.setAttribute('aria-label',img.alt);
+  img.after(canvas);
+  img.hidden=true;
+ }
+ const w=img.naturalWidth*factor,h=img.naturalHeight*factor;
+ if(canvas.width!==w || canvas.height!==h){
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d');
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(img,0,0,w,h);
+ }
+ canvas.style.width=w/ratio+'px';
+ canvas.style.height=h/ratio+'px';
+}
+for(const img of document.images)img.addEventListener('load',()=>drawPixels(img));
+window.addEventListener('resize',update);
+document.querySelector('nav').oninput=update;update();
+</script></html>

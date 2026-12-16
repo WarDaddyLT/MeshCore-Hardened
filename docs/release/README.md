@@ -1,6 +1,6 @@
 # MeshCore Hardened releases
 
-MeshCore Hardened has its own release series. The [community Alpha](../hardened/f1-review.md) follows `v0.1.0-prealpha.1`. All three categories use one verified suite run. The upstream MeshCore baseline and imported SaveMeshcore revision are recorded separately.
+The [community Alpha](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md#hop-by-hop-alpha) targets [hop-by-hop trust](../hardened/project-goals.md). All three categories use one verified suite run. The upstream MeshCore baseline and imported SaveMeshcore revision are recorded separately.
 
 | Task | Reference |
 | --- | --- |
@@ -14,4 +14,4 @@ MeshCore Hardened has its own release series. The [community Alpha](../hardened/
 | Recover from a failed run | [Troubleshooting](TROUBLESHOOTING.md) |
 | Build local or nightly firmware outside a release | [Build guide](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md) |
 
-Use the same candidate files for testing, the draft and publication. Build a suite candidate, prepare one draft per category after validation, and obtain a release reviewer’s approval for each publication. All three stages run in GitHub Actions. Published releases and historical tags stay in place.
+Use the same candidate files for testing, the draft and publication. Build a suite candidate, prepare one draft per category after validation, and obtain a release reviewer’s approval for each publication. All three stages run in GitHub Actions.

@@ -1079,6 +1079,30 @@ void MyMesh::startInterface(BaseSerialInterface &serial) {
 }
 
 void MyMesh::handleCmdFrame(size_t len) {
+#ifdef MESHCORE_HOP
+  // Never silently pass an unsupported messaging request to a stock encoder.
+  if (len && (_auth.store.hopMode() || !_auth.store.healthy(self_id))) {
+    switch (cmd_frame[0]) {
+      case CMD_SEND_TXT_MSG:
+        if (_auth.store.hopMode() && len >= 14 && cmd_frame[1] == TXT_TYPE_PLAIN) break;
+        writeErrFrame(ERR_CODE_UNSUPPORTED_CMD);
+        return;
+      case CMD_SEND_RAW_DATA:
+      case CMD_SEND_CHANNEL_DATA:
+      case CMD_SEND_RAW_PACKET:
+      case CMD_SEND_LOGIN:
+      case CMD_SEND_STATUS_REQ:
+      case CMD_SEND_TELEMETRY_REQ:
+      case CMD_SEND_BINARY_REQ:
+      case CMD_SEND_ANON_REQ:
+      case CMD_SEND_CONTROL_DATA:
+      case CMD_SEND_TRACE_PATH:
+      case CMD_SEND_PATH_DISCOVERY_REQ:
+        writeErrFrame(ERR_CODE_UNSUPPORTED_CMD);
+        return;
+    }
+  }
+#endif
 #ifdef MESHCORE_PUBLIC_PILOT
   if (handlePilotReceiveCommand(len)) return;
   if (len && cmd_frame[0] == 0xf4) {
@@ -1254,13 +1278,30 @@ void MyMesh::handleCmdFrame(size_t len) {
         result = sendCommandData(*recipient, msg_timestamp, attempt, txt_type, text, est_timeout);
         expected_ack = 0; // no Ack expected
       } else {
+#ifdef MESHCORE_HOP
+        if (_auth.store.hopMode()) {
+          ContactInfo candidate;
+          unsigned matches = 0;
+          for (int j = 0; j < getTotalContactSlots(); ++j)
+            if (getContactByIdx(j, candidate) && !memcmp(candidate.id.pub_key, pub_key_prefix, 6)) ++matches;
+          if (matches != 1 || strlen(text) != size_t(tlen)) {
+            writeErrFrame(ERR_CODE_NOT_FOUND);
+            return;
+          }
+          result = sendHopText(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout);
+        } else
+#endif
         result = sendMessage(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout);
       }
       // TODO: add expected ACK to table
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
-        if (expected_ack) {
+        if (expected_ack
+#ifdef MESHCORE_HOP
+            && !_auth.store.hopMode()
+#endif
+        ) {
           expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis(); // add to circular table
           expected_ack_table[next_ack_idx].ack = expected_ack;
           expected_ack_table[next_ack_idx].contact = recipient;
@@ -1284,7 +1325,11 @@ void MyMesh::handleCmdFrame(size_t len) {
       return;
     }
 #ifdef MESHCORE_AUTH_FLOOD
-    if (!_auth.store.healthy(self_id) || _auth.config().signedTx) {
+    if (!_auth.store.healthy(self_id) || _auth.config().signedTx
+#ifdef MESHCORE_HOP
+        || _auth.store.hopMode()
+#endif
+        ) {
       if (cmd_frame[1] != TXT_TYPE_PLAIN) {
         writeErrFrame(ERR_CODE_UNSUPPORTED_CMD);
         return;
@@ -2183,6 +2228,12 @@ void MyMesh::handleCmdFrame(size_t len) {
     _serial->writeFrame(out_frame, i);
   } else if (cmd_frame[0] == CMD_SEND_RAW_PACKET && len >= 4) {
 #ifdef MESHCORE_AUTH_FLOOD
+#ifdef MESHCORE_HOP
+    if (cmd_frame[2] == mesh::hop::wire::Header || cmd_frame[2] == mesh::hop::status::Header) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+#endif
     if (mesh::f1::header(cmd_frame[2])) { writeErrFrame(ERR_CODE_ILLEGAL_ARG); return; }
 #endif
     auto pkt = obtainNewPacket();
@@ -2590,6 +2641,10 @@ void MyMesh::checkSerialInterface() {
 
 void MyMesh::loop() {
   BaseChatMesh::loop();
+#ifdef MESHCORE_HOP
+  if (_auth.store.hopMode() && !_hop.initialized()) hopReady();
+  if (_hop.tx.waiting() && hopReady()) _hop.pump(*_mgr, self_id, futureMillis(0), 3, 4);
+#endif
 
   if (_cli_rescue) {
     checkCLIRescueCmd();
@@ -2815,6 +2870,9 @@ bool MyMesh::authReady(TransportKey& key) {
 void MyMesh::authLabel(char* out, size_t size) const {
   const auto& c = _auth.config();
   if (!_auth.store.healthy(self_id)) snprintf(out,size,"F1 storage hold");
+#ifdef MESHCORE_HOP
+  else if (_auth.store.hopMode()) snprintf(out, size, "Hop %s", _auth.store.hopMode() == 2 ? "Secure" : "Protected");
+#endif
   else if (c.signedTx) snprintf(out,size,"Signed %.13s",c.scope);
   else snprintf(out,size,"Stock %.13s",send_unscoped ? "*" : !send_scope.isNull() ? "override" :
                 _prefs.default_scope_name[0] ? _prefs.default_scope_name : "*");
@@ -2822,6 +2880,12 @@ void MyMesh::authLabel(char* out, size_t size) const {
 
 bool MyMesh::sendAuth(uint32_t stamp, ChannelDetails& channel, const char* text, size_t len) {
   TransportKey key;
+#ifdef MESHCORE_HOP
+  if (_auth.store.hopMode()) {
+    if (!hopReady()) return false;
+    memcpy(key.key, _hop.scope.region, sizeof key.key);
+  } else
+#endif
   if (!authReady(key)) return false;
   uint8_t selected[16]{};
   if (!send_unscoped) memcpy(selected,send_scope.isNull()?_prefs.default_scope_key:send_scope.key,16);
@@ -2833,6 +2897,21 @@ bool MyMesh::sendAuth(uint32_t stamp, ChannelDetails& channel, const char* text,
   _origin.inner = *inner;
   releasePacket(inner);
   const auto& c = _auth.config();
+#ifdef MESHCORE_HOP
+  if (_auth.store.hopMode()) {
+    if (!_hop.originate(self_id, *getRNG(), _origin.inner, c.width)) return false;
+    if (!_hop.pump(*_mgr, self_id, futureMillis(0), 3, 4)) {
+      _hop.tx.cancel();
+      return false;
+    }
+    hopPeer();
+    mesh::hop::Digest sent;
+    if (_hop.message.group.digest(_hop.scope, sent))
+      _hop.observed.sending(sent, getRTCClock()->getCurrentTime());
+    getTables()->markSeen(&_origin.inner);
+    return true;
+  }
+#endif
   int local = c.self(self_id,'C');
   uint32_t seq = _auth.next(self_id);
   if (!seq || !_origin.originate(_auth.transcript,c,key,local,self_id,seq)
@@ -2843,6 +2922,14 @@ bool MyMesh::sendAuth(uint32_t stamp, ChannelDetails& channel, const char* text,
 }
 
 bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
+#ifdef MESHCORE_HOP
+  if (p.header == mesh::hop::status::Header || p.auth_job == mesh::hop::status::Job)
+    return hopReady() && _hop.control.permit(p, _hop.scope, self_id, _auth.store.revision(),
+                                             getRTCClock()->getCurrentTime());
+  if (p.header == mesh::hop::wire::Header || p.auth_job == mesh::hop::Transmit::Job)
+    return hopReady() && !send_unscoped && _hop.permit(p) &&
+           !memcmp(_hop.scope.region, send_scope.isNull() ? _prefs.default_scope_key : send_scope.key, 16);
+#endif
   TransportKey key;
   if (!_auth.pending(p) || !authReady(key) || !_auth.config().signedTx) return false;
   if (send_unscoped) return key.isNull();
@@ -2852,23 +2939,240 @@ bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* p) {
   const auto& c = _auth.config();
   if (!mesh::f1::header(p->header)) {
+#ifdef MESHCORE_HOP
+    if (_auth.store.hopMode() || !_auth.store.healthy(self_id)) {
+      switch (p->getPayloadType()) {
+        case PAYLOAD_TYPE_GRP_TXT: case PAYLOAD_TYPE_TXT_MSG: case PAYLOAD_TYPE_PATH:
+        case PAYLOAD_TYPE_ACK: case PAYLOAD_TYPE_MULTIPART: case PAYLOAD_TYPE_REQ:
+        case PAYLOAD_TYPE_ANON_REQ: case PAYLOAD_TYPE_RESPONSE: return ACTION_RELEASE;
+      }
+    }
+#endif
     if (p->getPayloadType()==PAYLOAD_TYPE_GRP_TXT && (c.rx==2 || !_auth.store.healthy(self_id))) return ACTION_RELEASE;
     return mesh::Mesh::onRecvPacket(p);
   }
   TransportKey key;
   if (!authReady(key)) return ACTION_RELEASE;
   mesh::f1::inbox(_auth, self_id, *p, key, millis(), *getTables(), [this](mesh::Packet& inner) {
-    mesh::GroupChannel matches[4];
-    int n = searchChannelsByHash(inner.payload, matches, 4);
-    for (int i = 0; i < n; ++i) {
-      uint8_t plain[MAX_PACKET_PAYLOAD];
-      int len = mesh::Utils::MACThenDecrypt(matches[i].secret, plain, inner.payload+1, inner.payload_len-1);
-      if (len < 5 || plain[4] != 0) continue;
-      onGroupDataRecv(&inner, PAYLOAD_TYPE_GRP_TXT, matches[i], plain, len);
-      return true;
-    }
-    return false;
+    return deliverGroup(inner);
   });
   return ACTION_RELEASE;
+}
+#endif
+
+#ifdef MESHCORE_AUTH_FLOOD
+bool MyMesh::deliverGroup(mesh::Packet& inner) {
+  mesh::GroupChannel matches[4];
+  int n = searchChannelsByHash(inner.payload, matches, 4);
+  for (int i = 0; i < n; ++i) {
+    uint8_t plain[MAX_PACKET_PAYLOAD];
+    int len = mesh::Utils::MACThenDecrypt(matches[i].secret, plain, inner.payload+1, inner.payload_len-1);
+    if (len < 5 || plain[4] != 0) continue;
+    onGroupDataRecv(&inner, PAYLOAD_TYPE_GRP_TXT, matches[i], plain, len);
+    return true;
+  }
+  return false;
+}
+#endif
+
+#ifdef MESHCORE_HOP
+bool MyMesh::queueHopPeer(ContactInfo& contact, mesh::Packet* packet, bool flood, uint32_t delay) {
+  if (!packet) return false;
+  const auto path = contact.out_path_len;
+  bool ok = hopReady() && !send_unscoped &&
+            !memcmp(_hop.scope.region, send_scope.isNull() ? _prefs.default_scope_key : send_scope.key, 16) &&
+            (flood || mesh::Packet::isValidPathLen(path)) &&
+            _hop.originatePeer(self_id, *getRNG(), *packet, contact.id,
+                               flood ? _auth.config().width : 1 + (path >> 6),
+                               flood ? nullptr : contact.out_path, flood ? 0 : path & 63);
+  releasePacket(packet);
+  if (!ok) return false;
+  if (_hop.pump(*_mgr, self_id, futureMillis(delay), 3, 4)) return true;
+  _hop.tx.cancel();
+  return false;
+}
+
+int MyMesh::sendHopText(ContactInfo& contact, uint32_t stamp, uint8_t attempt, const char* text,
+                        uint32_t& label, uint32_t& timeout) {
+  if (!text[0] || _hop.tx.busy()) return MSG_SEND_FAILED;
+  // A retry explicitly requests route recovery. Never retry as stock traffic.
+  const bool flood = attempt || contact.out_path_len == OUT_PATH_UNKNOWN;
+  auto* packet = composeMsgPacket(contact, stamp, attempt, text, label);
+  if (!packet) return MSG_SEND_FAILED;
+  if (!label) {
+    releasePacket(packet);
+    return MSG_SEND_FAILED;
+  }
+  if (!queueHopPeer(contact, packet, flood, 0)) return MSG_SEND_FAILED;
+  mesh::hop::Digest digest;
+  if (!_hop.message.group.digest(_hop.scope, digest)) {
+    _hop.tx.cancel();
+    return MSG_SEND_FAILED;
+  }
+  _hopChat.remember(contact.id, digest, label, _ms->getMillis());
+  hopPeer();
+  _hop.observed.sending(digest, getRTCClock()->getCurrentTime());
+  const uint32_t airtime = _radio->getEstAirtimeFor(MAX_TRANS_UNIT) * (_hop.tx.remaining() + 1);
+  timeout = flood ? calcFloodTimeoutMillisFor(airtime) :
+                    calcDirectTimeoutMillisFor(airtime, contact.out_path_len);
+  return flood ? MSG_SEND_SENT_FLOOD : MSG_SEND_SENT_DIRECT;
+}
+
+void MyMesh::receiveHopPeer(const mesh::Packet& p) {
+  using namespace mesh::hop;
+  auto& msg = _hop.message;
+  auto& g = msg.group;
+  if (!g.forRecipient(self_id, msg.last.count) ||
+      (g.peer.type() != PAYLOAD_TYPE_TXT_MSG && g.peer.type() != PAYLOAD_TYPE_PATH)) return;
+  auto* from = lookupContactByPubKey(g.author, PUB_KEY_SIZE);
+  if (!from) return;
+  const auto now = getRTCClock()->getCurrentTime();
+  auto author = [this](const uint8_t* k) { return Endpoint::pinned(_auth.store, 'C', k); };
+  auto relay = [this](const uint8_t* k) { return Endpoint::pinned(_auth.store, 'R', k); };
+  auto result = receivePeer(_hop.scope, _hop.mode, _hop.replay, now, self_id, g, msg.previous(), author, relay);
+  if (result == Receipt::Rejected) return;
+  uint8_t data[MAX_PACKET_PAYLOAD + 1]{};
+  const auto* secret = from->getSharedSecret(self_id);
+  int length = mesh::Utils::MACThenDecrypt(secret, data, g.payload + 2, g.length - 2);
+  if (length <= 5) return;
+  if (g.peer.type() == PAYLOAD_TYPE_PATH) {
+    uint32_t label, elapsed;
+    if (!_hopChat.confirm(from->id, data, length, _ms->getMillis(), label, elapsed) ||
+        !_auth.store.reserveTime(self_id, now)) return;
+    from->out_path_len = mesh::Packet::copyPath(from->out_path, data + 1, data[0]);
+    from->lastmod = now;
+    onContactPathUpdated(*from);
+    out_frame[0] = PUSH_CODE_SEND_CONFIRMED;
+    memcpy(out_frame + 1, &label, 4);
+    memcpy(out_frame + 5, &elapsed, 4);
+    _serial->writeFrame(out_frame, 9);
+    if (_listener) _listener->onACKRecv(label);
+    return;
+  }
+  const char* text = reinterpret_cast<const char*>(data + 5);
+  if ((data[4] >> 2) != TXT_TYPE_PLAIN || !text[0] || strlen(text) > MAX_TEXT_LEN ||
+      !_auth.store.reserveTime(self_id, now)) return;
+  uint32_t stamp;
+  memcpy(&stamp, data, 4);
+  auto delivery = _hopChat.observe(from->id, stamp, text, now);
+  if (delivery == Chat::Full) return;
+  _hop.inner(_origin.inner, p);
+  if (delivery == Chat::New) {
+    from->lastmod = now;
+    onMessageRecv(*from, &_origin.inner, stamp, text);
+    _hop.lastReceipt = result;
+    ++_hop.delivered;
+  }
+  Digest digest;
+  if (_hop.tx.busy() || !g.digest(_hop.scope, digest)) return;
+  const bool flood = !g.peer.direct() || from->out_path_len == OUT_PATH_UNKNOWN;
+  auto* reply = createPathReturn(from->id, secret, p.path, p.path_len, PAYLOAD_TYPE_ACK,
+                                 digest.bytes, sizeof digest.bytes);
+  queueHopPeer(*from, reply, flood, 200);
+}
+
+bool MyMesh::hopReady() {
+  const auto& c = _auth.config();
+  if (!_auth.store.healthy(self_id) || !_auth.store.hopMode() || c.scope[0] != '#') {
+    _hop.reset();
+    return false;
+  }
+  TransportKey key;
+  mesh::Utils::sha256(key.key, 16, reinterpret_cast<const uint8_t*>(c.scope), strlen(c.scope));
+  _hopChat.sync(_auth.store.revision());
+  return _hop.sync(_auth.store, self_id, key, 0, getRTCClock()->getCurrentTime());
+}
+
+void MyMesh::onHopFrame(const mesh::Packet& p) {
+  if (!hopReady()) return;
+  using namespace mesh::hop;
+  if (p.header == status::Header) {
+    auto now = getRTCClock()->getCurrentTime();
+    status::Report report;
+    if (p.payload[0] == 1 && _hop.observed.waiting(now) && _hop.observed.pinned &&
+        !memcmp(_hop.observed.peer, p.payload + offsetof(status::Report, from), PUB_KEY_SIZE) &&
+        _hop.control.inspect(p, _hop.scope, self_id, now, report))
+      _hop.observed.accept(report, now);
+    return;
+  }
+  auto author = [this](const uint8_t* k) { return Endpoint::pinned(_auth.store, 'C', k); };
+  auto relay = [this](const uint8_t* k) { return Endpoint::pinned(_auth.store, 'R', k); };
+  auto allow = [&](const uint8_t* key, bool relayed, Mode mode) {
+    if (!relayed) return (p.payload[0] & wire::PeerFlag) && !self_id.matches(key) &&
+                          author(key) == Trust::Allowed;
+    return !self_id.matches(key) && (_hop.mode == Mode::Protected ||
+           (mode == Mode::Secure && relay(key) == Trust::Allowed));
+  };
+  if (!_hop.assemble(p, allow)) return;
+  auto& msg = _hop.message;
+  if (self_id.matches(msg.group.author)) {
+    Digest id;
+    if (msg.group.digest(_hop.scope, id))
+      _hop.observed.observe(id, msg.last, getRTCClock()->getCurrentTime());
+    return;
+  }
+  const auto now = getRTCClock()->getCurrentTime();
+  if (msg.group.peer.present()) return receiveHopPeer(p);
+  auto result = mesh::hop::receive(_hop.scope, _hop.mode, _hop.replay, now,
+                                   msg.group, msg.last, author, relay);
+  if (result == Receipt::Rejected || !_auth.store.reserveTime(self_id, now)) return;
+  _hop.inner(_origin.inner, p);
+  if (deliverGroup(_origin.inner)) {
+    _hop.lastReceipt = result;
+    ++_hop.delivered;
+    getTables()->markSeen(&_origin.inner);
+  }
+}
+#endif
+
+#ifdef MESHCORE_HOP
+const mesh::hop::status::Observation& MyMesh::hopPeer(bool next) {
+  auto& observed = _hop.observed;
+  if (!hopReady()) return observed;
+  const auto& config = _auth.config();
+  unsigned start = 0;
+  if (observed.selected()) {
+    if (!next) return observed;
+    for (unsigned i = 0; i < mesh::f1::Capacity; ++i)
+      if (!memcmp(observed.peer, config.members[i].key, PUB_KEY_SIZE)) start = i + 1;
+  }
+  // Prefer a pinned key initially. Subsequent clicks visit every known relay.
+  for (int pass = next ? 1 : 0; pass <= 1; ++pass) {
+    for (unsigned i = 0; i < mesh::f1::Capacity; ++i) {
+      auto index = (i + start) % mesh::f1::Capacity;
+      const auto& entry = config.members[index];
+      bool pinned = _auth.store.pins() & (1u << index);
+      if (entry.active && entry.role == 'R' && (pass || pinned)) {
+        observed.select(entry.key, pinned);
+        return observed;
+      }
+    }
+  }
+  observed.select(nullptr, false);
+  return observed;
+}
+
+bool MyMesh::checkHopPeer() {
+  const auto& selected = hopPeer();
+  if (!selected.pinned || !hopEnabled() || _hop.tx.busy()) return false;
+  auto now = getRTCClock()->getCurrentTime();
+  mesh::hop::status::Report request{};
+  memcpy(request.to, selected.peer, PUB_KEY_SIZE);
+  getRNG()->random(request.nonce, sizeof request.nonce);
+  if (!_hop.control.queue(*_mgr, self_id, _hop.scope, _auth.store.revision(), request, now, futureMillis(0)))
+    return false;
+  _hop.observed.started(request, now);
+  return true;
+}
+
+bool MyMesh::toggleHop() {
+  if (!hopConfigured() || _hop.tx.busy() || _hop.control.busy() || _mgr->getOutboundTotal() ||
+      _auth.stats.pending) return false;
+  const bool enabling = !hopEnabled();
+  uint8_t selected = _auth.store.configuredHop();
+  if (enabling && getRTCClock()->getCurrentTime() < 1704067200u) return false;
+  _hop.reset();
+  if (!_auth.store.setHop(self_id, enabling ? selected : selected + 2, _auth.store.pins())) return false;
+  return hopEnabled() == enabling;
 }
 #endif

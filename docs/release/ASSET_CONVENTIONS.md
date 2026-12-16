@@ -7,14 +7,7 @@ Use the exact case-sensitive PlatformIO environment. Preserve the hardware spell
 <PlatformIO-environment>-<project-version>-<short-Hardened-source-SHA>-merged.bin
 ```
 
-| Reference release | Convention retained |
-| --- | --- |
-| [MeshCore Companion v1.18.0](https://github.com/meshcore-dev/MeshCore/releases/tag/companion-v1.18.0) | Separate Bluetooth and USB companions. Example `Ebyte_EoRa-S3_companion_radio_ble-v1.18.0-81dbae5.bin`. |
-| [MeshCore Repeater v1.18.0](https://github.com/meshcore-dev/MeshCore/releases/tag/repeater-v1.18.0) | Exact repeater environment, with app and merged images where supported. Example `Ebyte_EoRa-S3_Repeater-v1.18.0-81dbae5-merged.bin`. |
-| [MeshCore Room Server v1.18.0](https://github.com/meshcore-dev/MeshCore/releases/tag/room-server-v1.18.0) | Distinct room-server role. Example `Ebyte_EoRa-S3_room_server-v1.18.0-81dbae5.bin`. |
-| [MeshCore Hardened RC1](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/tag/v1.18.0-hardened-alpha-rc1) | One Hardened release with role names in individual assets, separate checksums, and a short Hardened commit in every firmware filename. |
-
-For example, the new naming yields `ThinkNode_M5_Repeater-v0.1.0-prealpha.1-abcdef0.bin`, `ThinkNode_M5_Repeater-v0.1.0-prealpha.1-abcdef0-merged.bin`, and `RAK_3401_repeater-v0.1.0-prealpha.1-abcdef0.zip`.
+Use the version and revision in the candidate inventory. Verify the complete filename before choosing an image.
 
 | Artifact | Meaning |
 | --- | --- |

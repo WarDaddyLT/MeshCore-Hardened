@@ -1,4 +1,4 @@
-# First Alpha authenticated Public wire budget
+# Directed Public pilot wire budget
 
 The checked-out pilot implements this envelope in dedicated `MESHCORE_PUBLIC_PILOT` builds. It wraps the stock group-text body, uses a 16-byte per-run scope, and requires manually bound directed peers. The sender uses the configured private bench channel secret and rejects the stock Public key. The `0x11` body marker identifies the profile, and the receiver uses the configured secret to authenticate and decrypt the group body. The scope is separate from routing regions and named subnets. The [enrollment page](authenticated-public-enrollment.md) distinguishes current counter behavior from the proposed durable profile.
 
@@ -32,7 +32,7 @@ flowchart LR
 
 The frame must have the exact lengths implied by the stage, decoded path, and ciphertext block count. The body occupies at most 147 bytes, within the proposed 180-byte application budget. Client ingress is at most 222 radio bytes. The maximum-size handoff is 246 bytes before its path entries and 254 bytes with four entries, within the 255-byte ceiling. The name, separator, and message can use 139 plaintext bytes after the timestamp and subtype.
 
-The tested route uses three message transmissions after session setup: client ingress, R1 to R2, and R2 to recipient. The codec allows up to four path entries. The current forwarding path emits one two-byte destination entry per directed handoff. Verify both repeater transmissions and the recipient delivery using the [physical test matrix](physical-test-matrix.md).
+The tested route uses three message transmissions after session setup: client ingress, R1 to R2, and R2 to recipient. The codec allows up to four path entries. The current forwarding path emits one two-byte destination entry per directed handoff. Verify both repeater transmissions and the recipient delivery using the [physical test matrix](README.md#isolated-authenticated-message-pilot).
 
 Stock builds allocate 184 payload bytes per packet. Pilot builds allocate 253 bytes per packet, an increase of 69 bytes before alignment. The stock-version parser still enforces the 184-byte limit. Pilot dispatch checks the permitted header, path, and frame shape. Whole-build RAM, CPU, and airtime measurements remain part of release validation.
 

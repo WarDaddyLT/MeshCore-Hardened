@@ -1,15 +1,10 @@
 # Companion Protocol
 
-[Community Alpha](hardened/f1-review.md) includes opt-in [signed multihop](hardened/authenticated-flood.md). The companion still uses normal channel-text commands. Author verification requires the signed radio profile and an enrolled key.
+The [Wio Hardened page](hardened/mode-setup.md#wio-oled-controls) uses local controls and signed reports. Standard companions keep the existing host commands. Channel sends in a signed profile require a repeater for delivery.
 
-- **Last Updated**: 2026-03-08
-- **Protocol Version**: Companion Firmware v1.12.0+
+With [local trust enabled](hardened/mode-setup.md#private-messages-in-protected-and-secure), plain `CMD_SEND_TXT_MSG` sends signed addressed text. A nonzero attempt uses signed flooding. Keep the application timestamp and text unchanged for a retry. `RESP_CODE_SENT` indicates local queueing. `PUSH_CODE_SEND_CONFIRMED` requires a matching signed path reply from the intended recipient. Login and CLI text are still disabled while this mode is active.
 
-This is the baseline companion application protocol. The checked-out companion firmware also supports separate USB targets. Dedicated pilot builds add bench-only commands for signed sends, recipient setup and observation, and a one-reply admin status capture. See [pilot enrollment](hardened/authenticated-public-enrollment.md). Ordinary Hardened repeater administration still uses the stock transport and its [local authorization rules](hardened/hardened-repeater-cli.md#administrator-enrollment).
-
-This document provides a comprehensive guide for communicating with MeshCore devices over Bluetooth Low Energy (BLE).
-
-It is platform-agnostic and can be used for Android, iOS, Python, JavaScript, or any other platform that supports BLE.
+The following sections describe the baseline companion application protocol. Check [local authorization](hardened/hardened-repeater-cli.md#administrator-enrollment) separately from messaging permissions.
 
 ## Official Libraries
 

@@ -9,7 +9,11 @@ namespace f1 {
 // older copy on disagreement. The two profile buffers live outside the task stack.
 class Storage {
   struct Snapshot {
-    uint32_t version, revision;
+    // The old little-endian v1 marker is 01 00 00 00. Keep every following
+    // offset unchanged. Old readers refuse an active local-trust snapshot.
+    uint16_t version;
+    uint8_t hopMode, pins;
+    uint32_t revision;
     uint8_t owner[32];
     Profile profile;
   } live{}, scratch{};
@@ -19,6 +23,9 @@ class Storage {
   };
   static constexpr unsigned Limit = 16;
   unsigned entries = 0;
+  // Base entry value carries the last reserved UTC second through compaction.
+  // Clock-only entries never change the configuration revision or F1 counters.
+  uint32_t through = 0, bootFloor = 0;
   uint32_t writes = 0;
   FILESYSTEM *fs = nullptr;
   bool good = false;
@@ -37,11 +44,21 @@ class Storage {
 #elif defined(RP2040_PLATFORM)
     auto f = fs->open(name, offset ? "a" : "w");
 #else
+#ifdef ESP32_PLATFORM
+    // Arduino ESP32 caches the pre-open stat, which is invalid on creation.
+    // Require a new file for snapshots. Appends still check the exact offset.
+    if (!offset && fs->exists(name)) return false;
+#endif
     auto f = fs->open(name, offset ? "a" : "w", true);
 #endif
     if (!f) return false;
     ++writes;
-    bool ok = f.size() == offset && f.write((const uint8_t *)src, length) == length;
+#ifdef ESP32_PLATFORM
+    bool ok = !offset || f.size() == offset;
+#else
+    bool ok = f.size() == offset;
+#endif
+    ok = ok && f.write((const uint8_t *)src, length) == length;
     f.close();
     if (!ok) return false;
     auto check = openRead(name);
@@ -67,7 +84,22 @@ class Storage {
     if (!f) return false;
     bool ok = f.size() == sizeof live && f.read((uint8_t *)&live, sizeof live) == sizeof live;
     f.close();
-    if (!ok || live.version != 1 || !id.matches(live.owner) || !live.revision) return false;
+    if (!ok || !id.matches(live.owner) || !live.revision) return false;
+    if (live.version == 1) {
+      if (live.hopMode || live.pins) return false;
+    } else {
+#ifdef MESHCORE_HOP
+      if (live.version != 2 || !live.hopMode || live.hopMode > 4 ||
+          live.profile.enabled || live.profile.exportText || live.profile.signedTx || live.profile.rx ||
+          live.profile.scope[0] != '#' || !live.profile.scope[1] ||
+          !memchr(live.profile.scope, 0, sizeof live.profile.scope) ||
+          Utils::isZeroes(live.profile.network, 16)) return false;
+      for (unsigned i = 0; i < Capacity; ++i)
+        if ((live.pins & (1u << i)) && !live.profile.members[i].active) return false;
+#else
+      return false;
+#endif
+    }
     // The pinned Adafruit wrapper only guarantees one open file at a time.
     // Replay each log against the same snapshot and compare the verified tips.
     scratch = live;
@@ -81,11 +113,15 @@ class Storage {
       if (copy && n != entries) ok = false;
       entries = n;
       live = scratch;
+      uint32_t floor = 0;
       for (unsigned i = 0; ok && i < n; ++i) {
         ok = journal.read((uint8_t *)&e, sizeof e) == sizeof e;
         if (!ok) break;
-        if (i) {
-          if (e.slot >= Capacity || !live.profile.windows[e.slot].take(e.value)) {
+        if (e.slot == Capacity) {
+          if (i && (live.version != 2 || e.value <= floor)) { ok = false; break; }
+          floor = e.value;
+        } else {
+          if (!i || live.version == 2 || e.slot >= Capacity || !live.profile.windows[e.slot].take(e.value)) {
             ok = false;
             break;
           }
@@ -96,7 +132,8 @@ class Storage {
         ok = live.revision == e.revision && !memcmp(e.digest, verified.digest, 32);
       }
       journal.close();
-      if (!ok || (copy && memcmp(expected, e.digest, 32))) return false;
+      if (!ok || (copy && (floor != through || memcmp(expected, e.digest, 32)))) return false;
+      through = floor;
       memcpy(expected, e.digest, 32);
     }
     auto head = openRead("/f1.head");
@@ -109,12 +146,14 @@ class Storage {
 public:
   void begin(FILESYSTEM *storage, const Identity &id) {
     fs = storage;
+    bootFloor = through = 0;
     good = false;
     memset(&live, 0, sizeof live);
     if (!fs) return;
     if (fs->exists("/f1.tmp") || fs->exists("/f1.head") || fs->exists("/f1.used") || fs->exists("/f1.cfg") ||
         fs->exists(log(0)) || fs->exists(log(1))) {
       good = load(id) && fs->exists("/f1.used") && !fs->exists("/f1.tmp");
+      if (good) bootFloor = through;
       return;
     }
     live.version = 1;
@@ -147,12 +186,60 @@ public:
   static constexpr size_t snapshotBytes() { return sizeof(Snapshot); }
   static constexpr size_t entryBytes() { return sizeof(Entry); }
   bool healthy(const Identity &id) const { return good && id.matches(live.owner); }
+#ifdef MESHCORE_HOP
+  // 3 and 4 retain the chosen profile while a companion explicitly sends stock.
+  uint8_t hopMode() const { return good && live.hopMode <= 2 ? live.hopMode : 0; }
+  uint8_t configuredHop() const {
+    return good ? (live.hopMode > 2 ? live.hopMode - 2 : live.hopMode) : 0;
+  }
+  uint8_t pins() const { return good ? live.pins : 0; }
+  uint32_t revision() const { return live.revision; }
+  uint32_t restartFloor() const { return bootFloor; }
+  // Call only after admission and proof verification, before external effects.
+  bool reserveTime(const Identity& id, uint32_t now) {
+    constexpr uint32_t span = 120;
+    if (!healthy(id) || !hopMode() || now < 1704067200u || now < bootFloor ||
+        now > UINT32_MAX - span) return false;
+    if (now <= through) return true;
+    const uint32_t next = now + span;
+    if (entries >= Limit) {
+      scratch = live;
+      return snapshot(id, nullptr, next);
+    }
+    Entry e{live.revision, Capacity, next, {}};
+    seal(e, live);
+    good = false;
+    for (unsigned i = 0; i < 2; ++i)
+      if (!write(log(i), &e, sizeof e, entries * sizeof e)) return false;
+    if (!witness(e)) return false;
+    ++entries;
+    through = next;
+    return good = true;
+  }
+  bool setHop(const Identity& id, uint8_t mode, uint8_t mask) {
+    const auto& c = config();
+    if (!healthy(id) || mode > 4 || (!mode && mask) || c.enabled || c.exportText || c.signedTx || c.rx ||
+        c.scope[0] != '#' || !c.scope[1] || Utils::isZeroes(c.network, 16)) return false;
+    for (unsigned i = 0; i < Capacity; ++i)
+      if ((mask & (1u << i)) && !c.members[i].active) return false;
+    if (mode == live.hopMode && mask == live.pins) return true;
+    scratch = live;
+    scratch.version = mode ? 2 : 1;
+    scratch.hopMode = mode;
+    scratch.pins = mask;
+    return save(id);
+  }
+#endif
   const Profile &config() const { return live.profile; }
   Profile &edit() {
     scratch = live;
     return scratch.profile;
   }
   bool save(const Identity &id, const uint8_t *freshNetwork = nullptr) {
+    return snapshot(id, freshNetwork, 0);
+  }
+private:
+  bool snapshot(const Identity &id, const uint8_t *freshNetwork, uint32_t clockReservation) {
     if (!fs || (!freshNetwork && (!healthy(id) || live.revision == UINT32_MAX))) return false;
     good = false;
     const uint8_t marker = 1;
@@ -169,8 +256,8 @@ public:
       scratch.profile.signedTx = 1;
       scratch.profile.rx = 2;
     }
-    ++scratch.revision;
-    Entry base{ scratch.revision, Capacity, 0, {} };
+    if (!clockReservation) ++scratch.revision;
+    Entry base{ scratch.revision, Capacity, clockReservation ? clockReservation : through, {} };
     seal(base, scratch);
     if (fs->exists("/f1.tmp") || !write("/f1.tmp", &scratch, sizeof scratch)) return false;
     for (unsigned i = 0; i < 2; ++i)
@@ -179,8 +266,9 @@ public:
            live.revision == base.revision;
     return good;
   }
+public:
   bool accept(const Identity &id, unsigned index, uint32_t value) {
-    if (!healthy(id) || index >= Capacity || live.revision == UINT32_MAX ||
+    if (!healthy(id) || live.version != 1 || index >= Capacity || live.revision == UINT32_MAX ||
         !edit().windows[index].take(value))
       return false;
     if (entries >= Limit) return save(id);

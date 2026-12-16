@@ -85,6 +85,8 @@ public:
 
   void begin(FILESYSTEM* fs, const mesh::LocalIdentity& node);
   Decision decide(Subject subject, const uint8_t* key) const;
+  // Only an explicit local grant can admit a hop. Denies apply across roles and scopes.
+  Decision localTrust(Subject subject, const uint8_t* key) const;
   bool filterEnabled(Subject subject) const;
   bool forwardingAllowed() const { return _ready && !_forwarding_hold; }
   bool onboarding() const { return _state.onboarding != 0; }

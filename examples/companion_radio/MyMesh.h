@@ -1,4 +1,8 @@
 #pragma once
+#ifdef MESHCORE_HOP
+#include <helpers/HopEndpoint.h>
+#include <helpers/HopChat.h>
+#endif
 #ifdef MESHCORE_AUTH_FLOOD
 #include <helpers/AuthFloodChat.h>
 #endif
@@ -287,16 +291,48 @@ private:
   bool send_unscoped;   // force un-scoped flood (instead of using send_scope)
 #ifdef MESHCORE_AUTH_FLOOD
   mesh::f1::Service _auth;
+#ifdef MESHCORE_HOP
+  mesh::hop::Endpoint _hop;
+  mesh::hop::Chat _hopChat;
+  bool queueHopPeer(ContactInfo&, mesh::Packet*, bool, uint32_t);
+  int sendHopText(ContactInfo&, uint32_t, uint8_t, const char*, uint32_t&, uint32_t&);
+  void receiveHopPeer(const mesh::Packet&);
+  bool hopReady();
+  void onHopFrame(const mesh::Packet& p) override;
+#endif
+  bool deliverGroup(mesh::Packet& inner);
+  void authFinished(mesh::Packet* p, bool sent) {
+#ifdef MESHCORE_HOP
+    if (p->auth_job == mesh::hop::status::Job) {
+      _hop.control.finish(*p);
+      return;
+    }
+    if (p->auth_job == mesh::hop::Transmit::Job) {
+      _hop.tx.finish(*p, sent);
+      return;
+    }
+#endif
+    _auth.completed(*p, sent);
+  }
   bool authReady(TransportKey& key);
   bool permitAuthTransmit(const mesh::Packet& p) override;
-  void logTxFail(mesh::Packet* p, int) override { _auth.completed(*p,false); }
+  void logTxFail(mesh::Packet* p, int) override { authFinished(p, false); }
   mesh::f1::Message _origin;
   bool sendAuth(uint32_t stamp, ChannelDetails& channel, const char* text, size_t length);
   mesh::DispatcherAction onRecvPacket(mesh::Packet* p) override;
-  void logTx(mesh::Packet* p, int) override { _auth.completed(*p,true); }
+  void logTx(mesh::Packet* p, int) override { authFinished(p, true); }
   bool cli_overflow = false;
 public:
   void authLabel(char* out, size_t size) const;
+#ifdef MESHCORE_HOP
+  const mesh::hop::status::Observation& hopPeer(bool next = false);
+  bool checkHopPeer();
+  bool toggleHop();
+  bool hopClockReady(uint32_t now) const { return _hop.clockReady(_auth.store, now); }
+  bool hopEnabled() const { return _auth.store.hopMode() != 0; }
+  bool hopConfigured() const { return _auth.store.configuredHop() != 0; }
+  bool hopStorageHealthy() const { return _auth.store.healthy(self_id); }
+#endif
 private:
 #endif
 #ifdef MESHCORE_PROTECTED_GATEWAY

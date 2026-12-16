@@ -1,8 +1,6 @@
 # Packet Format
 
-[Community Alpha](hardened/f1-review.md) includes opt-in [signed multihop](hardened/authenticated-flood.md). The companion still uses normal channel-text commands. Author verification requires the signed radio profile and an enrolled key.
-
-This reference describes the standard MeshCore radio envelope and version-one packet format used by the checked-out firmware. Dedicated builds also recognize the [authenticated Public pilot](hardened/authenticated-public-wire-format.md) headers.
+This reference describes the stock MeshCore envelope. The Alpha dispatcher additionally recognizes [signed forwarding and status](hardened/hop-lab.md). These are project-specific encodings. Unsupported combinations are rejected. The ordinary payload limit applies to stock frames. See the [signed frame budget](hardened/hop-lab.md) for fragment capacity.
 
 - `0xYY` indicates `YY` in hex notation.
 - `0bYY` indicates `YY` in binary notation.
@@ -43,8 +41,8 @@ Version one is the stock packet envelope. Its header version bits and its path h
         - `0x0F`/`0b1111` - `PAYLOAD_TYPE_RAW_CUSTOM` - Custom packet (raw bytes, custom encryption)
     - Bits 6-7 - 2-bits - [Payload Version](#payload-versions)
         - `0x00`/`0b00` - v1 - 1-byte src/dest hashes, 2-byte MAC
-        - `0x01`/`0b01` - v2 - used by the dedicated Hardened authenticated Public pilot
-        - `0x02`/`0b10` - v3 - Future version
+        - `0x01`/`0b01` - v2 - F1 compatibility and separate pilot extensions
+        - `0x02`/`0b10` - v3 - Hardened forwarding and status
         - `0x03`/`0b11` - v4 - Future version
 - `transport_codes` - 4 bytes (optional)
     - Only present for `ROUTE_TYPE_TRANSPORT_FLOOD` and `ROUTE_TYPE_TRANSPORT_DIRECT`
@@ -60,12 +58,10 @@ Version one is the stock packet envelope. Its header version bits and its path h
 - `path` - `hop_count * hash_size` bytes - Path to use for Direct Routing or flood path tracking
     - Up to a maximum of 64 bytes, defined by `MAX_PATH_SIZE`
     - Effective byte length is calculated from the encoded hop count and hash size, not taken directly from `path_length`
-    - v1.12.0 firmware and older only handled legacy 1-byte path hashes and dropped packets whose path bytes exceeded [64 bytes](https://github.com/meshcore-dev/MeshCore/blob/e812632235274ffd2382adf5354168aec765d416/src/Dispatcher.cpp#L144)
 - `payload` - variable length - Payload Data
-    - Up to a maximum 184 bytes, defined by `MAX_PACKET_PAYLOAD`
+    - Stock payloads use at most 184 bytes (`MAX_PACKET_PAYLOAD`). The signed dispatcher checks its own frame bounds.
     - Generally this is the remainder of the raw packet data
     - The firmware parses this data based on the provided Payload Type
-    - v1.12.0 firmware and older drops packets with `payload` sizes [larger than 184](https://github.com/meshcore-dev/MeshCore/blob/e812632235274ffd2382adf5354168aec765d416/src/Dispatcher.cpp#L152)
 
 ### Packet Format
 
@@ -75,7 +71,7 @@ Version one is the stock packet envelope. Its header version bits and its path h
 | transport_codes | 4 (optional)                     | 2x 16-bit transport codes (if ROUTE_TYPE_TRANSPORT_*)           |
 | path_length     | 1                                | Encodes path hash size in bits 6-7 and hop count in bits 0-5    |
 | path            | up to 64 (`MAX_PATH_SIZE`)       | Stores `hop_count * hash_size` bytes of path data if applicable |
-| payload         | up to 184 (`MAX_PACKET_PAYLOAD`) | Data for the provided Payload Type                              |
+| payload         | up to 184 (`MAX_PACKET_PAYLOAD`) | Stock data for the provided Payload Type                              |
 
 > NOTE: see the [Payloads](./payloads.md) documentation for more information about the content of specific payload types.
 
@@ -111,7 +107,7 @@ Hash size codes:
 
 | Bits 6-7 | Hash Size | Notes                         |
 |----------|-----------|-------------------------------|
-| `0b00`   | 1 byte    | Legacy / default mode         |
+| `0b00`   | 1 byte    | One-byte path hashes         |
 | `0b01`   | 2 bytes   | Supported in current firmware |
 | `0b10`   | 3 bytes   | Supported in current firmware |
 | `0b11`   | 4 bytes   | Reserved / invalid            |
@@ -149,6 +145,6 @@ Examples:
 | Value  | Version | Description                                      |
 |--------|---------|--------------------------------------------------|
 | `0x00` | 1       | 1-byte src/dest hashes, 2-byte MAC               |
-| `0x01` | 2       | Dedicated pilot builds accept the defined group-text and control headers. Other builds reject version two. |
-| `0x02` | 3       | Future version                                   |
+| `0x01` | 2       | F1 uses `0x54` and `0x55`. Dedicated pilot builds have additional headers. |
+| `0x02` | 3       | Alpha uses `0x94` for signed traffic and `0xaf` for direct status. |
 | `0x03` | 4       | Future version                                   |

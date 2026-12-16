@@ -93,6 +93,8 @@ def verify_standard_image(target, elf):
     image = elf.read_bytes()
     if b"Err - invalid auth command or state" not in image:
         raise ValueError(f"{target} is missing the signed multihop command handler")
+    if b"restart_floor_utc=%lu" not in image or b"hop=%s role=%c" not in image:
+        raise ValueError(f"{target} is missing the local-trust profile or clock handler")
     if target in ("WioTrackerL1_companion_radio_ble", "WioTrackerL1_companion_radio_usb"):
         source = (ROOT / "src/helpers/ui/HardenedSplash.h").read_text()
         logo = bytes.fromhex("".join(re.findall(r"0x([0-9a-fA-F]{2})", source)))

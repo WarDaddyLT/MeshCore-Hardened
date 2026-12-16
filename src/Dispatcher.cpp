@@ -1,4 +1,7 @@
 #include "Dispatcher.h"
+#ifdef MESHCORE_HOP
+#include <helpers/HopStatus.h>
+#endif
 #ifdef MESHCORE_AUTH_FLOOD
 #include <helpers/AuthFloodFrame.h>
 #endif
@@ -173,6 +176,9 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
 #ifdef MESHCORE_AUTH_FLOOD
   pkt->auth_job = 0;
   bool signedFlood = f1::header(pkt->header);
+#ifdef MESHCORE_HOP
+  signedFlood = signedFlood || pkt->header == hop::wire::Header || pkt->header == hop::status::Header;
+#endif
 #endif
 #ifdef MESHCORE_PROTECTED_GATEWAY
   pkt->gateway_binding = 0;
@@ -239,6 +245,10 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
   if (signedFlood) {
     if (pkt->payload_len > sizeof pkt->payload) return false;
     memcpy(pkt->payload,raw+i,pkt->payload_len);
+#ifdef MESHCORE_HOP
+    if (pkt->header == hop::status::Header) return hop::status::valid(*pkt);
+    if (pkt->header == hop::wire::Header) return hop::wire::valid(*pkt);
+#endif
     return f1::valid(*pkt);
   }
 #endif
@@ -330,6 +340,13 @@ void Dispatcher::checkRecv() {
 }
 
 void Dispatcher::processRecvPacket(Packet* pkt) {
+#ifdef MESHCORE_HOP
+  if (pkt->header == hop::wire::Header || pkt->header == hop::status::Header) {
+    if (pkt->received_over_radio) onHopFrame(*pkt);
+    _mgr->free(pkt);
+    return;
+  }
+#endif
   DispatcherAction action = onRecvPacket(pkt);
   if (action == ACTION_RELEASE) {
     _mgr->free(pkt);
@@ -386,7 +403,11 @@ void Dispatcher::checkSend() {
   outbound = _mgr->getNextOutbound(_ms->getMillis());
   if (outbound) {
 #ifdef MESHCORE_AUTH_FLOOD
-    if ((outbound->auth_job || f1::header(outbound->header)) && !permitAuthTransmit(*outbound)) {
+    bool requiresProof = outbound->auth_job || f1::header(outbound->header);
+#ifdef MESHCORE_HOP
+    requiresProof = requiresProof || outbound->header == hop::wire::Header || outbound->header == hop::status::Header;
+#endif
+    if (requiresProof && !permitAuthTransmit(*outbound)) {
       logTxFail(outbound,outbound->getRawLength());
       releasePacket(outbound);
       outbound = nullptr;

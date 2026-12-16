@@ -1,4 +1,4 @@
-# MeshCore Hardened repeater CLI reference
+# Repeater filters and enforced settings
 
 This page documents the commands and limits MeshCore Hardened adds to MeshCore repeater
 firmware. Use the [baseline CLI reference](../cli_commands.md) for shared commands and

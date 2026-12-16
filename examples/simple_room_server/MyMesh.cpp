@@ -246,7 +246,7 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
 }
 void MyMesh::logTx(mesh::Packet *pkt, int len) {
 #ifdef MESHCORE_AUTH_FLOOD
-  if (pkt->auth_job) { _auth.completed(*pkt, true); return; }
+  if (pkt->auth_job) { authFinished(pkt, true); return; }
 #endif
   if (_logging) {
     File f = openAppend(PACKET_LOG_FILE);
@@ -267,7 +267,7 @@ void MyMesh::logTx(mesh::Packet *pkt, int len) {
 }
 void MyMesh::logTxFail(mesh::Packet *pkt, int len) {
 #ifdef MESHCORE_AUTH_FLOOD
-  if (pkt->auth_job) { _auth.completed(*pkt, false); return; }
+  if (pkt->auth_job) { authFinished(pkt, false); return; }
 #endif
   if (_logging) {
     File f = openAppend(PACKET_LOG_FILE);
@@ -304,6 +304,9 @@ uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
 }
 
 bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
+#ifdef MESHCORE_HOP
+  if (!_auth.store.healthy(self_id) || _auth.store.configuredHop()) return false;
+#endif
   if (_prefs.disable_fwd) return false;
   if (packet->isRouteFlood()
       && mesh::isFloodHopLimitExceeded(packet, _prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert)) {
@@ -1010,6 +1013,11 @@ bool MyMesh::saveFilter(ClientInfo* client) {
 }
 
 void MyMesh::loop() {
+#ifdef MESHCORE_HOP
+  if (_auth.store.hopMode() && !_hop.initialized()) hopReady();
+  if (_hop.tx.waiting() && hopReady())
+    _hop.pump(*_mgr, self_id, futureMillis(0), 3, 4);
+#endif
   mesh::Mesh::loop();
 
   if (millisHasNowPassed(next_push) && acl.getNumClients() > 0) {
@@ -1114,9 +1122,16 @@ bool MyMesh::authReady(TransportKey& key) {
 
 void MyMesh::authCommand(const char* args, char* reply) {
   TransportKey key;
-  _auth.command(args, reply, self_id, 'R', "locked", authReady(key), false, true,
+  const char* policy = "locked";
+#ifdef MESHCORE_HOP
+  if (_auth.store.hopMode() == uint8_t(mesh::hop::Mode::Protected)) policy = "protected";
+#endif
+  _auth.command(args, reply, self_id, 'R', policy, authReady(key), false, true,
                 [](const mesh::f1::Member&) { return true; },
-                [this](const char* name) { TransportKey k; return authScope(name, k); });
+                [this](const char* name) { TransportKey k; return authScope(name, k); }, true);
+#ifdef MESHCORE_HOP
+  if (!strncmp(args, "hop ", 4) && !strcmp(reply, "OK")) _hop.reset();
+#endif
 }
 
 void MyMesh::receiveAuth(const mesh::Packet& p) {
@@ -1138,6 +1153,13 @@ void MyMesh::receiveAuth(const mesh::Packet& p) {
 }
 
 bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
+#ifdef MESHCORE_HOP
+  if (p.header == mesh::hop::status::Header || p.auth_job == mesh::hop::status::Job)
+    return hopReady() && _hop.control.permit(p, _hop.scope, self_id, _auth.store.revision(),
+                                             getRTCClock()->getCurrentTime());
+  if (p.header == mesh::hop::wire::Header || p.auth_job == mesh::hop::Transmit::Job)
+    return hopReady() && p.getPathHashCount() <= _prefs.flood_max && _hop.permit(p);
+#endif
   TransportKey key;
   const auto* job = _auth.pending(p);
   if (!job || job->legacy || !authReady(key) || memcmp(key.key, job->scope.key, 16)) return false;
@@ -1146,5 +1168,51 @@ bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
   inner.setPathHashCount(inner.getPathHashCount() - 1);
   return !mesh::isFloodHopLimitExceeded(&inner, _prefs.flood_max, _prefs.flood_max_unscoped,
                                         _prefs.flood_max_advert);
+}
+#endif
+
+#ifdef MESHCORE_HOP
+#include "HopPins.h"
+
+bool MyMesh::hopReady() {
+  TransportKey key;
+  if (!_auth.store.hopMode() || _prefs.disable_fwd || !_prefs.flood_max ||
+      !authScope(_auth.config().scope, key)) {
+    _hop.reset();
+    return false;
+  }
+  return _hop.sync(_auth.store, self_id, key, _auth.store.revision(), getRTCClock()->getCurrentTime());
+}
+
+void MyMesh::onHopFrame(const mesh::Packet& p) {
+  if (!hopReady()) return;
+  const HopPins pins{_auth.store};
+  const auto now = getRTCClock()->getCurrentTime();
+  const auto revision = _auth.store.revision();
+  if (p.header == mesh::hop::status::Header) {
+    mesh::hop::status::Report report;
+    if (p.payload[0] || !_hop.control.canSend(now) ||
+        !_hop.control.inspect(p, _hop.scope, self_id, now, report)) return;
+    report.response = 1;
+    report.mode = uint8_t(_hop.mode);
+    report.decision = pins.localTrust(RuleStore::Client, report.from) == RuleStore::Allowed ? 1 : 2;
+    memcpy(report.to, report.from, PUB_KEY_SIZE);
+    memcpy(report.name, _prefs.node_name, strnlen(_prefs.node_name, sizeof report.name));
+    _hop.control.queue(*_mgr, self_id, _hop.scope, revision, report, now, futureMillis(getRetransmitDelay(&p)));
+    return;
+  }
+  if (_hop.tx.busy() || p.getPathHashCount() >= _prefs.flood_max) return;
+  if (!_hop.assemble(p, [&](const uint8_t* sender, bool relay, mesh::hop::Mode mode) {
+    if (self_id.matches(sender)) return false;
+    if (!relay) return pins.localTrust(RuleStore::Client, sender) == RuleStore::Allowed;
+    return _hop.mode == mesh::hop::Mode::Protected ||
+           (mode == _hop.mode && pins.localTrust(RuleStore::Repeater, sender) == RuleStore::Allowed);
+  })) return;
+  auto& msg = _hop.message;
+  if (!hop_admission::forward(pins, _hop.mode, _hop.scope, _hop.replay, now, self_id,
+                              msg.group, msg.previous(), _outgoingHop) ||
+      !_auth.store.reserveTime(self_id, now) ||
+      !_hop.tx.start(self_id, _hop.scope, _hop.mode, revision, now, msg.group, &_outgoingHop)) return;
+  if (hopReady()) _hop.pump(*_mgr, self_id, futureMillis(getRetransmitDelay(&p)), 3, 4);
 }
 #endif

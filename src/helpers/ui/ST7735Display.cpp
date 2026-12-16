@@ -571,6 +571,11 @@ void ST7735Display::drawRect(int x, int y, int w, int h) {
   sprite->drawRect(x*SCALE_X, y*SCALE_Y, w*SCALE_X, h*SCALE_Y, curr_color);
 }
 
+SplashRows ST7735Display::drawSplashLogo(const uint8_t* bits, bool twoLines) {
+  return rasterSplash(bits, 160, 80, SCALE_Y, 10, twoLines,
+      [this](int x, int y, int w, int h) { sprite->fillRect(x, y, w, h, curr_color); });
+}
+
 void ST7735Display::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
   sprite->drawBitmap(x*SCALE_X, y*SCALE_Y, bits, w, h, curr_color);
 }

@@ -1189,6 +1189,18 @@ RuleStore::Decision RuleStore::decide(Subject subject, const uint8_t* key) const
   return decision;
 }
 
+RuleStore::Decision RuleStore::localTrust(Subject subject, const uint8_t* key) const {
+  if (!transitAllowed() || (subject != Client && subject != Repeater) ||
+      !key || mesh::Utils::isZeroes(key, PUB_KEY_SIZE)) return Denied;
+  if (decide(subject, key) == Denied) return Denied;
+  for (size_t i = 0; i < _state.count; ++i) {
+    const auto& rule = _state.rules[i];
+    if (!rule.deleted && rule.scope == Local && rule.kind == Allow && rule.subject == subject &&
+        memcmp(rule.subject_key, key, PUB_KEY_SIZE) == 0) return Allowed;
+  }
+  return Unknown;
+}
+
 const char* RuleStore::modeName() const {
   return modeText(mode());
 }
@@ -1338,12 +1350,21 @@ void RuleStore::handleCommand(const char* command, char* reply, const mesh::Loca
     return;
   }
   if (savemesh::matchCommand(command, "list", &arg)) {
+    Subject role = AnyDevice;
+    if (savemesh::matchCommand(arg, "client", &arg)) role = Client;
+    else if (savemesh::matchCommand(arg, "repeater", &arg)) role = Repeater;
     uint16_t cursor = 0;
     if (*arg && !savemesh::parseUnsigned(arg, &cursor)) {
       strcpy(reply, "Err - invalid cursor");
       return;
     }
-    while (cursor < _state.count && _state.rules[cursor].deleted) cursor++;
+    while (cursor < _state.count) {
+      const auto& rule = _state.rules[cursor];
+      if (!rule.deleted && (role == AnyDevice ||
+          (rule.subject == role && rule.kind == Allow && rule.scope == Local &&
+           localTrust(role, rule.subject_key) == Allowed))) break;
+      ++cursor;
+    }
     if (cursor < _state.count) describe(cursor, reply);
     else strcpy(reply, "End");
     return;

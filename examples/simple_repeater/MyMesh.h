@@ -1,4 +1,7 @@
 #pragma once
+#ifdef MESHCORE_HOP
+#include <helpers/HopEndpoint.h>
+#endif
 #ifdef MESHCORE_AUTH_FLOOD
 #include <helpers/AuthFlood.h>
 #endif
@@ -251,10 +254,30 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   bool repairRepeaterPrefs();
 #ifdef MESHCORE_AUTH_FLOOD
   mesh::f1::Service _auth;
+#ifdef MESHCORE_HOP
+  mesh::hop::Endpoint _hop;
+  bool hopReady();
+  void onHopFrame(const mesh::Packet& p) override;
+  mesh::Packet _hopInner;
+  mesh::hop::Handoff _outgoingHop{};
+#endif
+  void authFinished(mesh::Packet* p, bool sent) {
+#ifdef MESHCORE_HOP
+    if (p->auth_job == mesh::hop::status::Job) {
+      _hop.control.finish(*p);
+      return;
+    }
+    if (p->auth_job == mesh::hop::Transmit::Job) {
+      _hop.tx.finish(*p, sent);
+      return;
+    }
+#endif
+    _auth.completed(*p, sent);
+  }
   bool authReady(TransportKey& key);
   bool deferAuthTransmit(const mesh::Packet& p) override;
   bool permitAuthTransmit(const mesh::Packet& p) override;
-  void logTxFail(mesh::Packet* p, int) override { _auth.completed(*p,false); }
+  void logTxFail(mesh::Packet* p, int) override { authFinished(p, false); }
   bool authScope(const char* name, TransportKey& key);
   bool authGrant(const mesh::f1::Member& m) const;
   void receiveAuth(const mesh::Packet& p);

@@ -501,6 +501,12 @@ bool MyMesh::shouldDropByRate(const mesh::Packet* packet, forward_traffic::Budge
 }
 
 bool MyMesh::admitReceivedPacket(const mesh::Packet* packet) {
+#ifdef MESHCORE_HOP
+  if (packet->header == mesh::hop::status::Header)
+    return _auth.store.hopMode() && _rules.strictTransit() && mesh::hop::status::valid(*packet);
+  if (packet->header == mesh::hop::wire::Header)
+    return _auth.store.hopMode() && _rules.strictTransit() && mesh::hop::wire::valid(*packet);
+#endif
 #ifdef MESHCORE_AUTH_FLOOD
   if (mesh::f1::header(packet->header)) return mesh::f1::valid(*packet);
 #endif
@@ -568,6 +574,9 @@ bool MyMesh::allowVerifiedAdvert(const mesh::Packet& packet, bool observe) {
   memcpy(&stamp, packet.payload + PUB_KEY_SIZE, sizeof(stamp));
   bool requireFreshAllow = _rules.mode() == RuleStore::Locked;
 #ifdef MESHCORE_AUTH_FLOOD
+#ifdef MESHCORE_HOP
+  requireFreshAllow |= _auth.store.hopMode() != 0;
+#endif
   requireFreshAllow |= _rules.mode() == RuleStore::Protected && (_auth.config().enabled || !_auth.store.healthy(self_id));
 #endif
 #ifdef MESHCORE_PROTECTED_GATEWAY
@@ -683,6 +692,9 @@ bool MyMesh::shouldExportToBridge(mesh::Packet* packet) {
 #endif
 
 void MyMesh::logRx(mesh::Packet* packet, int, float) {
+#ifdef MESHCORE_HOP
+  if (packet->header == mesh::hop::wire::Header || packet->header == mesh::hop::status::Header) return;
+#endif
 #ifdef WITH_BRIDGE
   if (_prefs.bridge_pkt_src == 1 && shouldExportToBridge(packet)) bridge.sendPacket(packet);
 #endif
@@ -690,7 +702,7 @@ void MyMesh::logRx(mesh::Packet* packet, int, float) {
 
 void MyMesh::logTx(mesh::Packet* packet, int) {
 #ifdef MESHCORE_AUTH_FLOOD
-  if (packet->auth_job) { _auth.completed(*packet,true); return; }
+  if (packet->auth_job) { authFinished(packet, true); return; }
 #endif
 #ifdef MESHCORE_PROTECTED_GATEWAY
   if (packet->gateway_binding) {
@@ -1915,6 +1927,12 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
     _auth.command(command+5,reply,self_id,'R',_rules.modeName(),authReady(key),_rules.enrollmentFrozen(),physical,
         [this](const mesh::f1::Member& m) { return authGrant(m); },
         [this](const char* name) { TransportKey k; return authScope(name,k); });
+#ifdef MESHCORE_HOP
+    if (!strncmp(command + 5, "hop ", 4) && !strcmp(reply, "OK")) {
+      _hop.reset();
+      clearOutboundQueue();
+    }
+#endif
     if (!wasEnabled && _auth.config().enabled && _rules.strictTransit()) clearOutboundQueue();
     return;
   }
@@ -2017,6 +2035,13 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       return;
     }
     bool can_write = !client || client->isAdmin();
+#ifdef MESHCORE_HOP
+    const char* modeArg;
+    if (_auth.store.hopMode() && matchCommand(args, "mode", &modeArg) && *modeArg) {
+      strcpy(reply, "Err - use auth hop off before changing policy mode");
+      return;
+    }
+#endif
     if (handleSyncCommand(args, reply, !client, can_write)) return;
     bool sync_requested = false;
     const auto previousMode = _rules.mode();
@@ -2148,7 +2173,7 @@ void MyMesh::clearOutboundQueue() {
   while (_mgr->getOutboundTotal()) {
     auto* p = _mgr->removeOutboundByIdx(0);
 #ifdef MESHCORE_AUTH_FLOOD
-    _auth.completed(*p,false);
+    authFinished(p, false);
 #endif
     releasePacket(p);
   }
@@ -2160,6 +2185,12 @@ void MyMesh::loop() {
 #endif
 
   mesh::Mesh::loop();
+#ifdef MESHCORE_HOP
+  if (_auth.store.hopMode() && !_hop.initialized()) hopReady();
+  if (_hop.tx.waiting() && hopReady())
+    _hop.pump(*_mgr, self_id, futureMillis(0), forward_traffic::ReservedFreePackets,
+              forward_traffic::MaxQueuedPerCategory);
+#endif
 #ifndef HARDENED_NO_PRIVATE_NOTICES
   sendNeighbourNotice();
 #endif
@@ -2440,7 +2471,7 @@ void MyMesh::receiveAuth(const mesh::Packet& p) {
 // The normal per-category bucket only holds two maximum frames. Debit each
 // actual fragment at dispatch, allowing credit to refill before the third.
 bool MyMesh::deferAuthTransmit(const mesh::Packet& p) {
-  const auto category = forward_traffic::GroupText;
+  const auto category = forward_traffic::categoryFor(p.getPayloadType());
   const auto airtime = _radio->getEstAirtimeFor(p.getRawLength());
   const auto share = _rules.airtimeShare();
   if (share) {
@@ -2453,11 +2484,86 @@ bool MyMesh::deferAuthTransmit(const mesh::Packet& p) {
 }
 
 bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
+#ifdef MESHCORE_HOP
+  if (p.header == mesh::hop::status::Header || p.auth_job == mesh::hop::status::Job) {
+    return hopReady() && !_rules.trafficPolicy().drops(PAYLOAD_TYPE_CONTROL) &&
+           _hop.control.permit(p, _hop.scope, self_id, _rules.revision(), getRTCClock()->getCurrentTime());
+  }
+  if (p.header == mesh::hop::wire::Header || p.auth_job == mesh::hop::Transmit::Job) {
+    return hopReady() && _hop.permit(p) && !shouldDropByFilter(&_hopInner) &&
+           _hopInner.getPathHashCount() < _prefs.flood_max &&
+           (!_rules.airtimeShare() || 10.0f * _rules.airtimeShare() >= 1.0f + getAirtimeBudgetFactor());
+  }
+#endif
   const auto* job = _auth.pending(p);
   TransportKey key;
   if (!job || !authReady(key) || shouldDropByFilter(&job->inner)) return false;
   if (_rules.airtimeShare() && 10.0f * _rules.airtimeShare() < 1.0f + getAirtimeBudgetFactor()) return false;
   return auth_relay::permitted(_auth, _rules, self_id, p, key,
       {_prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert});
+}
+#endif
+
+#ifdef MESHCORE_HOP
+#include "HopAdmission.h"
+
+bool MyMesh::hopReady() {
+  TransportKey key;
+  auto mode = _auth.store.hopMode();
+  auto required = mode == uint8_t(mesh::hop::Mode::Secure) ? RuleStore::Locked : RuleStore::Protected;
+  if (!mode || _rules.mode() != required || !_rules.transitAllowed() || _prefs.disable_fwd ||
+      !_prefs.flood_max || !authScope(_auth.config().scope, key)) {
+    _hop.reset();
+    return false;
+  }
+  return _hop.sync(_auth.store, self_id, key, _rules.revision(), getRTCClock()->getCurrentTime());
+}
+
+void MyMesh::onHopFrame(const mesh::Packet& p) {
+  if (!hopReady()) return;
+  if (p.header == mesh::hop::status::Header) {
+    auto now = getRTCClock()->getCurrentTime();
+    mesh::hop::status::Report report;
+    if (p.payload[0] || !_hop.control.canSend(now) || _rules.trafficPolicy().drops(PAYLOAD_TYPE_CONTROL) ||
+        !_hop.control.inspect(p, _hop.scope, self_id, now, report) ||
+        shouldDropByRate(&p, _radio_forward_budget)) return;
+    report.response = 1;
+    report.mode = uint8_t(_hop.mode);
+    report.decision = _rules.localTrust(RuleStore::Client, report.from) == RuleStore::Allowed ? 1 : 2;
+    memcpy(report.to, report.from, PUB_KEY_SIZE);
+    memcpy(report.name, _prefs.node_name, strnlen(_prefs.node_name, sizeof report.name));
+    _hop.control.queue(*_mgr, self_id, _hop.scope, _rules.revision(), report, now,
+                       futureMillis(getRetransmitDelay(&p)));
+    return;
+  }
+  if (_hop.tx.busy() || p.getPathHashCount() >= _prefs.flood_max) return;
+  auto permitSender = [this](const uint8_t* key, bool relay, mesh::hop::Mode mode) {
+    if (self_id.matches(key)) return false;
+    auto d = _rules.localTrust(relay ? RuleStore::Repeater : RuleStore::Client, key);
+    if (!relay) return d == RuleStore::Allowed;
+    return _hop.mode == mesh::hop::Mode::Secure
+        ? d == RuleStore::Allowed && mode == _hop.mode : d != RuleStore::Denied;
+  };
+  if (!_hop.assemble(p, permitSender)) return;
+  _hop.inner(_hopInner, p);
+  if (shouldDropByFilter(&_hopInner)) return;
+  auto& msg = _hop.message;
+  uint32_t now = getRTCClock()->getCurrentTime();
+  if (!hop_admission::forward(_rules, _hop.mode, _hop.scope, _hop.replay, now, self_id,
+                              msg.group, msg.previous(), _outgoingHop) ||
+      !_auth.store.reserveTime(self_id, now) ||
+      !_hop.tx.start(self_id, _hop.scope, _hop.mode, _rules.revision(), now, msg.group, &_outgoingHop)) return;
+  auto budget = _radio_forward_budget;
+  for (unsigned i = 0; i < _hop.tx.remaining(); ++i) {
+    if (!budget.admit(_hopInner.getPayloadType(), _rules.trafficPolicy(), _rules.unknownRate(), millis())) {
+      _hop.tx.cancel();
+      ++_rate_drops;
+      return;
+    }
+  }
+  _radio_forward_budget = budget;
+  if (hopReady())
+    _hop.pump(*_mgr, self_id, futureMillis(getRetransmitDelay(&p)), forward_traffic::ReservedFreePackets,
+              forward_traffic::MaxQueuedPerCategory);
 }
 #endif

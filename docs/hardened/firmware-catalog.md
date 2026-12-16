@@ -1,8 +1,8 @@
 # Firmware catalog
 
-For the [community Alpha](f1-review.md), all standard roles include [signed multihop channel text](authenticated-flood.md). The earlier directed Public pilot has separate firmware and evidence.
+These are configured build targets. Standard builds include optional [F1 signed channel text](authenticated-flood.md). [Protected and Secure forwarding](mode-setup.md) are built in and require explicit activation.
 
-The standard firmware suite covers every PlatformIO target configured for these four roles. Pick the exact board and role. Some hardware variants expose a subset of roles. The four-device bench validates a narrower set of hardware and workflows, with results listed separately.
+The standard firmware suite covers every PlatformIO target configured for these four roles. Pick the exact board and role. Some hardware variants expose a subset of roles. The [five-board report](five-device-test-report.md) separates physical tests, compilation and configuration coverage.
 
 *Choose the firmware role first, then match the exact board and hardware variant.*
 
@@ -29,9 +29,9 @@ flowchart TD
 
 The suite includes configured role variants, such as ESP-NOW or RS232 repeaters and Ethernet room servers. Match the connection and hardware variant as well as the board name.
 
-Download a matching target from [Releases](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) for a published build, or use [Build flashable firmware assets](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) and enter the exact target name. Select the proper profile. Nightly defaults cover the two standard bench repeaters. On-demand builds are available across the catalog. For a full-suite release candidate, select `suite` in **Build release candidate**. [Release instructions](../release/README.md) · [Physical test coverage](alpha-test-report.md)
+For a development build, use [Build flashable firmware assets](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) and enter the exact target name. Select the proper profile. Nightly defaults cover the two standard bench repeaters. On-demand builds are available across the catalog. For a full-suite release candidate, select `suite` in **Build release candidate**. [Release instructions](../release/README.md) · [Physical test coverage](five-device-test-report.md)
 
-To list the current release targets locally, run `bash build.sh build-firmware-assets --profile suite --list`. The dedicated `pilot` profile is separate from the standard profiles.
+To list the current release targets locally, run `bash build.sh build-firmware-assets --profile suite --list`. Compare the list with the exact candidate inventory. The Alpha suite excludes diagnostic images.
 
 ## Repeater targets
 
