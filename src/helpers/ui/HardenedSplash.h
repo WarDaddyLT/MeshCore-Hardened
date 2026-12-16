@@ -52,22 +52,41 @@ static const uint8_t hardened_logo[] = {
 
 static_assert(sizeof(hardened_logo) == 44 * 16, "Invalid Hardened artwork size");
 
-inline void drawHardenedSplash(DisplayDriver& display, const char* caption) {
+// build.sh appends a Git revision. Preserve prerelease labels such as -alpha.1.
+inline void splashVersion(char* out, size_t capacity, const char* version) {
+  if (!capacity) return;
+  size_t len = strlen(version);
+  size_t end = len;
+  if (end >= 6 && strcmp(version + end - 6, "-dirty") == 0) end -= 6;
+  size_t start = end;
+  while (start && strchr("0123456789abcdefABCDEF", version[start - 1])) --start;
+  if (start && version[start - 1] == '-' && end - start >= 6) len = start - 1;
+  if (len >= capacity) len = capacity - 1;
+  memcpy(out, version, len);
+  out[len] = 0;
+}
+
+inline void drawHardenedSplash(DisplayDriver& display, const char* caption, const char* version = nullptr) {
   const int mid = display.width() / 2;
+  const int height = display.height();
   display.setColor(UIColor::primary_txt);
   display.setTextSize(1);
-  if (display.width() >= 128 && display.height() >= 64) {
-    const int top = (display.height() - 64) / 2;
-    display.drawXbm(mid - 64, top + 3, hardened_logo, 128, 44);
-    if (display.getTextWidth(caption) <= display.width()) {
-      display.drawTextCentered(mid, top + 51, caption);
-    }
+  const bool twoLines = version && *version;
+  int captionY, versionY;
+  if (display.width() >= 128 && height >= 64) {
+    const SplashRows rows = display.drawSplashLogo(hardened_logo, twoLines);
+    captionY = rows.caption;
+    versionY = rows.version;
   } else {
-    // Compact displays cannot fit the 128-pixel lockup.
     display.drawTextCentered(mid, 0, "MeshCore");
     display.drawTextCentered(mid, 10, "Hardened");
-    if (display.height() >= 30 && display.getTextWidth(caption) <= display.width()) {
-      display.drawTextCentered(mid, 20, caption);
-    }
+    captionY = 20;
+    versionY = 30;
+  }
+  if (height >= 30 && display.getTextWidth(caption) <= display.width()) {
+    display.drawTextCentered(mid, captionY, caption);
+  }
+  if (twoLines && height >= 40 && display.getTextWidth(version) <= display.width()) {
+    display.drawTextCentered(mid, versionY, version);
   }
 }

@@ -1,6 +1,7 @@
 """Offline release policy tests. No GitHub writes or credentials are used."""
 
 import json
+import re
 from pathlib import Path
 import shutil
 import tempfile
@@ -12,14 +13,24 @@ import release_management as release
 
 REPO = "example/MeshCore-Hardened"
 SHA = "a" * 40
-FIRST = "v0.1.0-prealpha.1"
+FIRST = "v0.1.0-alpha.1"
 REPEATER_TAG = f"repeater-{FIRST}"
 
 
 class VersionTests(unittest.TestCase):
+    def test_initial_version_matches_workflow_defaults(self):
+        for workflow in ("release-candidate", "release-draft"):
+            source = (release.ROOT / ".github/workflows" / f"{workflow}.yml").read_text()
+            version_input = re.search(r"(?m)^      version:\n((?:        .*\n)+)", source).group(1)
+            self.assertIn(f"default: {FIRST}", version_input)
+        self.assertIsNone(release.validate_next(FIRST, []))
+        for invalid in ("v0.1.0-prealpha.1", "v0.1.0-alpha.2", "v0.1.0-beta.1", "v0.1.0"):
+            with self.subTest(version=invalid), self.assertRaisesRegex(ValueError, "first project release"):
+                release.validate_next(invalid, [])
+
     def test_lifecycle_and_historical_tags(self):
         published = ["v1.18.0-hardened-alpha-rc1", "firmware-v1.18.0-hardened"]
-        for version in (FIRST, "v0.1.0-prealpha.2", "v0.1.0-alpha.1", "v0.1.0-beta.1",
+        for version in (FIRST, "v0.1.0-alpha.2", "v0.1.0-beta.1",
                         "v0.1.0-rc.1", "v0.1.0", "v0.2.0-prealpha.1"):
             release.validate_next(version, published)
             published.append(version)
@@ -28,12 +39,24 @@ class VersionTests(unittest.TestCase):
         for version in ("0.1.0", "v00.1.0", "v0.1.0-prealpha.0", "v0.1.0-rc.01", "v0.1.0+build"):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 release.version_key(version)
-        for version in ("v0.1.0-prealpha.3", "v0.1.0-alpha.2", "v0.1.0-beta.1", "v0.2.0-prealpha.1"):
+        for version in ("v0.1.0-prealpha.1", FIRST, "v0.1.0-alpha.3", "v0.1.0-beta.2", "v0.2.0-prealpha.1"):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 release.validate_next(version, [FIRST])
 
 
 class IntegrityTests(unittest.TestCase):
+    def test_alpha_notes_use_current_evidence(self):
+        manifest = dict(tag="repeater-v0.1.0-alpha.1", commit=SHA, category="repeater",
+                        upstream=dict(version="1.18.0", save_meshcore_commit=SHA),
+                        evidence="https://example.com/bench", prepared_date="2026-12-16",
+                        run_id=42, known_issues="")
+        with patch.object(release, "api", return_value={"body": "Release changes"}):
+            notes = release.notes_for(REPO, "v0.1.0-alpha.1", None, manifest, {"firmware": []})
+        self.assertIn(manifest["evidence"], notes)
+        self.assertIn(f"/blob/{SHA}/docs/hardened/firmware-catalog.md", notes)
+        self.assertIn("Signed channel messages require a repeater", notes)
+        self.assertNotIn("waived", notes)
+
     def test_alpha_requires_every_target(self):
         with patch.object(release, "firmware_targets", return_value=["one", "two"]):
             with self.assertRaisesRegex(ValueError, "complete standard suite"):
@@ -46,8 +69,9 @@ class IntegrityTests(unittest.TestCase):
             image.write_bytes(b"fixture")
             (path / f"ThinkNode_M5_Repeater-{FIRST}-aaaaaaa.bin").write_bytes(b"application")
             release.refresh_checksums(path)
-            with patch.object(release.subprocess, "check_output", return_value="ESP32_PLATFORM\n"):
-                release.build_manifest(path, FIRST, SHA, "repeater", ["ThinkNode_M5_Repeater"])
+            with (patch.object(release, "firmware_targets", return_value=["ThinkNode_M5_Repeater"]),
+                  patch.object(release.subprocess, "check_output", return_value="ESP32_PLATFORM\n")):
+                release.build_manifest(path, FIRST, SHA, "suite", ["ThinkNode_M5_Repeater"])
             rows = json.loads((path / release.FIRMWARE_INVENTORY).read_text())["firmware"]
             self.assertEqual(len(rows), 2)
             self.assertEqual(rows[0]["hardware_identifier"], "ThinkNode_M5")
@@ -67,9 +91,10 @@ class IntegrityTests(unittest.TestCase):
             path = Path(temp)
             (path / f"RAK_3401_repeater-{FIRST}-bbbbbbb.zip").write_bytes(b"fixture")
             release.refresh_checksums(path)
-            with (patch.object(release.subprocess, "check_output", return_value="NRF52_PLATFORM\n"),
+            with (patch.object(release, "firmware_targets", return_value=["RAK_3401_repeater"]),
+                  patch.object(release.subprocess, "check_output", return_value="NRF52_PLATFORM\n"),
                   self.assertRaisesRegex(ValueError, "source revision")):
-                release.build_manifest(path, FIRST, SHA, "repeater", ["RAK_3401_repeater"])
+                release.build_manifest(path, FIRST, SHA, "suite", ["RAK_3401_repeater"])
             (path / "unlisted.bin").write_bytes(b"extra")
             with self.assertRaisesRegex(ValueError, "inventory"):
                 release.read_checksums(path)
@@ -124,9 +149,9 @@ class InventoryTests(unittest.TestCase):
                 {"id": 21, "tag_name": release.LEGACY_RELEASE, "draft": False}]
         with patch.object(release, "api", side_effect=[rows, [], rows, [], rows, []]):
             self.assertEqual(release.release_history(REPO, "companion", FIRST), release.LEGACY_RELEASE)
-            self.assertEqual(release.release_history(REPO, "repeater", "v0.1.0-prealpha.2"), REPEATER_TAG)
+            self.assertEqual(release.release_history(REPO, "repeater", "v0.1.0-alpha.2"), REPEATER_TAG)
             with self.assertRaisesRegex(ValueError, "first project release"):
-                release.release_history(REPO, "room-server", "v0.1.0-prealpha.2")
+                release.release_history(REPO, "room-server", "v0.1.0-alpha.2")
 
     def test_prepare_and_inspect_exact_candidate(self):
         targets = ["Board-X_companion_radio_ble", "RAK_3401_repeater", "Board-Y_room_server"]
@@ -136,7 +161,8 @@ class InventoryTests(unittest.TestCase):
                 for ext in (".uf2", ".zip"):
                     (path / f"{target}-{FIRST}-aaaaaaa{ext}").write_bytes(ext.encode())
             release.refresh_checksums(path)
-            with patch.object(release.subprocess, "check_output", return_value="NRF52_PLATFORM\n" * 3):
+            with (patch.object(release, "firmware_targets", return_value=sorted(targets)),
+                  patch.object(release.subprocess, "check_output", return_value="NRF52_PLATFORM\n" * 3)):
                 release.build_manifest(path, FIRST, SHA, "suite", targets)
             files, draft = {}, {}
 
@@ -148,6 +174,8 @@ class InventoryTests(unittest.TestCase):
                         for idx, (name, data) in enumerate(files.items(), 1)}
 
             def api(repo, endpoint, **kwargs):
+                if endpoint == "releases?per_page=100" or endpoint.startswith("git/matching-refs/tags/"):
+                    return []
                 if endpoint == "releases/generate-notes":
                     return {"body": "### Fixed issues\n\n- A fix."}
                 if endpoint == "releases":
@@ -156,7 +184,6 @@ class InventoryTests(unittest.TestCase):
                 return draft
 
             with (patch.dict(release.os.environ, GITHUB_ACTOR="maintainer", GH_TOKEN="test-only"),
-                  patch.object(release, "release_history", return_value=None),
                   patch.object(release, "source_artifact", return_value=(
                       {"head_sha": SHA, "run_attempt": 1}, {"id": 4, "digest": "sha256:" + "d" * 64})),
                   patch.object(release, "download_candidate", side_effect=lambda r, a, dest: shutil.copytree(path, dest)),
@@ -168,7 +195,7 @@ class InventoryTests(unittest.TestCase):
                 for category, target in zip(release.RELEASE_CATEGORIES, targets, strict=True):
                     with self.subTest(category=category):
                         files.clear()
-                        release.prepare_draft(REPO, category, FIRST, 10, "", True, "Fixture limitation.")
+                        release.prepare_draft(REPO, category, FIRST, 10, "https://example.com/bench", True, "Fixture limitation.")
                         _, _, metadata = release.inspect_draft(REPO, category, FIRST, 5, False)
                         self.assertEqual(metadata["inventory_reviewed_by"], "maintainer")
                         self.assertEqual(metadata["targets"], [target])
@@ -183,7 +210,7 @@ class InventoryTests(unittest.TestCase):
                                          {row["filename"] for row in firmware})
                         for item in ('alt="MeshCore Hardened"', "C2_color_lockup_720w.png",
                                      "C2_color_dark_background_lockup_720w.png",
-                                     "Pre-Alpha Preview 1", f"/releases/tag/{category}-{FIRST}", "Fixed issues",
+                                     "Alpha 1", "https://example.com/bench", f"/releases/tag/{category}-{FIRST}", "Fixed issues",
                                      "Fixture limitation.", "Validation status", "Compatibility warnings"):
                             self.assertIn(item, draft["body"])
                         with self.assertRaisesRegex(ValueError, "release ID"):

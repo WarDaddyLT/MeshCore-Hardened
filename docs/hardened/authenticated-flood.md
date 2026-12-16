@@ -1,6 +1,8 @@
-# F1 signed channel text
+# F1 compatibility and migration
 
-**Community Alpha.** A companion signs encrypted group text once. Enrolled relays verify the original author and the most recent transmitter, then sign each outgoing fragment. See the [field guide](f1-review.md) for coverage and installation.
+[Configure repeaters and clients by mode](mode-setup.md) · Setup, verification and rollback
+
+**For existing F1 deployments.** For a new installation use [Protected or Secure](mode-setup.md#prepare-local-trust). These F1 limits apply only to the shared-roster service. A companion signs encrypted group text once. Enrolled relays verify the original author and the most recent transmitter, then sign each outgoing fragment. All participants need the same roster. The [Secure mode](project-goals.md) instead relies on local forwarding relationships.
 
 ## What changes
 

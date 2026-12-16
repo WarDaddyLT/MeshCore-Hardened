@@ -16,11 +16,6 @@ Each firmware row records the existing filename, exact build target and case-sen
 
 The workflow reports failures in its log and step summary. Only verified firmware rows enter the candidate inventory. Use the resulting version-specific inventory and the [firmware catalog](../hardened/firmware-catalog.md) as the compatibility review inputs.
 
-## Local verification sample
+## Reviewing the Alpha inventory
 
-The following two Repeater files were built and checksum-verified locally for `RAK_3401`, version `v0.1.0-prealpha.1`, from commit `6143ee5d089ea58fa9b7a2f7919df1a5768ea5d0`. The interface field is empty. Validation covers packaging integrity. Hardware and publication review are pending.
-
-| Filename | Format | Bytes | SHA-256 |
-| --- | --- | ---: | --- |
-| RAK_3401_repeater-v0.1.0-prealpha.1-6143ee5.uf2 | UF2 | 989696 | f594cc2e0152cac1d160ca3fbbbeb6f0c64af427a5d6f9fc01d5cc9acf8c9ee4 |
-| RAK_3401_repeater-v0.1.0-prealpha.1-6143ee5.zip | ZIP DFU | 495427 | bd4c4d45a7d513ba6cbb2ee2803e0b0341b04088a83d8c75c9d805fde199a410 |
+Compare the resolved target names against the [firmware catalog](../hardened/firmware-catalog.md). Expect multiple files for environments that emit more than one flash format. Compare each checksum with the file of the same name. Neither a catalog entry nor a locally packaged sample establishes that a release asset exists or has run on hardware.

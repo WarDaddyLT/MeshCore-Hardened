@@ -525,6 +525,11 @@ void NV3001BDisplay::drawRect(int x, int y, int w, int h) {
   fillPhysicalRect(x1 + sw - 1, y1, 1, sh);
 }
 
+SplashRows NV3001BDisplay::drawSplashLogo(const uint8_t* bits, bool twoLines) {
+  return rasterSplash(bits, NV3001B_SCREEN_WIDTH, NV3001B_SCREEN_HEIGHT, DISPLAY_SCALE_Y, 18, twoLines,
+      [this](int x, int y, int w, int h) { if (is_on) fillPhysicalRect(x, y, w, h); });
+}
+
 void NV3001BDisplay::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
   if (!bits || !is_on) return;
 

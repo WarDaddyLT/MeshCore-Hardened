@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "SplashRaster.h"
 #include <string.h>
 
 using ColorVal = uint16_t;
@@ -21,6 +22,12 @@ public:
   int width() const { return _w; }
   int height() const { return _h; }
 
+  virtual SplashRows drawSplashLogo(const uint8_t* bits, bool twoLines) {
+    const bool tall = twoLines && height() >= 80;
+    const int top = (height() - (tall ? 80 : 64)) / 2;
+    drawXbm(width() / 2 - 64, top + (twoLines ? 0 : 3), bits, 128, 44);
+    return {top + (tall ? 50 : twoLines ? 46 : 51), top + (tall ? 66 : 55)};
+  }
   virtual bool isOn() = 0;
   virtual bool isEink() { return false; } // default to non-eink, override in eink drivers
   virtual void forceFullRefresh() {} // next refresh will be full for eink

@@ -214,6 +214,29 @@ TEST(HardenedPolicy, AdminPermissionAndDenyPrecedenceAcrossModes) {
   }
 }
 
+TEST(HardenedPolicy, LocalHopTrustRequiresLocalGrantAndHonorsSharedDeny) {
+  PolicyPair pair;
+  ASSERT_NO_FATAL_FAILURE(pair.provision());
+  mesh::LocalIdentity relay(&pair.rng);
+  char key[PUB_KEY_SIZE * 2 + 1];
+  mesh::Utils::toHex(key, relay.pub_key, PUB_KEY_SIZE);
+  auto apply = [&](const std::string& args) {
+    return command(pair.origin, pair.source, pair.rng, args);
+  };
+  std::string grant = std::string("add allow repeater ") + key;
+  ASSERT_EQ("OK ", apply(grant + " global:fleet").substr(0, 3));
+  EXPECT_EQ(RuleStore::Allowed, pair.origin.decide(RuleStore::Repeater, relay.pub_key));
+  EXPECT_EQ(RuleStore::Unknown, pair.origin.localTrust(RuleStore::Repeater, relay.pub_key));
+  EXPECT_EQ("End", apply("list repeater"));
+  ASSERT_EQ("OK ", apply(grant + " local").substr(0, 3));
+  EXPECT_EQ(RuleStore::Allowed, pair.origin.localTrust(RuleStore::Repeater, relay.pub_key));
+  EXPECT_NE("End", apply("list repeater"));
+  ASSERT_EQ("OK ", apply(std::string("add deny client ") + key + " global:fleet").substr(0, 3));
+  EXPECT_EQ(RuleStore::Denied, pair.origin.localTrust(RuleStore::Repeater, relay.pub_key));
+  EXPECT_EQ("End", apply("list repeater"));
+  EXPECT_EQ(RuleStore::Denied, pair.target.localTrust(RuleStore::Repeater, relay.pub_key));
+}
+
 TEST(HardenedPolicy, SignedCheckpointKeepsDeletedRuleGoneAfterRestart) {
   PolicyPair pair;
   ASSERT_NO_FATAL_FAILURE(pair.provision());

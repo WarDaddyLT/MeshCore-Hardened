@@ -21,7 +21,7 @@ from release_inventory import FIRMWARE_INVENTORY, category_counts, firmware_inve
 from upload_release_firmware import upload
 
 ROOT = Path(__file__).resolve().parents[1]
-FIRST_RELEASE = "v0.1.0-prealpha.1"
+FIRST_RELEASE = "v0.1.0-alpha.1"
 LEGACY_RELEASE = "v1.18.0-hardened-alpha-rc1"
 RELEASE_CATEGORIES = {"companion": "Companion", "repeater": "Repeater", "room-server": "Room Server"}
 STAGES = ("prealpha", "alpha", "beta", "rc", "stable")
@@ -129,7 +129,7 @@ def local_assets(directory, sums):
 
 
 def build_manifest(directory, version, commit, profile, targets):
-    if version == "v0.1.0-alpha.1" and (profile != "suite" or sorted(targets) != firmware_targets("suite")):
+    if version == FIRST_RELEASE and (profile != "suite" or sorted(targets) != firmware_targets("suite")):
         raise ValueError("Community Alpha requires the complete standard suite from one commit.")
     sums = read_checksums(directory)
     upstream = json.loads((ROOT / ".github/release-upstream.json").read_text())
@@ -266,10 +266,6 @@ def notes_for(repo, version, previous, manifest, inventory):
     evidence = manifest["evidence"]
     validation = (f"[Candidate build and validation evidence]({evidence})" if evidence
                   else "Hardware evidence was not supplied for this pre-alpha.")
-    if version == "v0.1.0-alpha.1":
-        validation += ("\n\nCommunity field test. RAK3401, SenseCAP Solar and official Android checks were "
-                       "waived for this Alpha. Hardware validation remains open.")
-    catalog = f"https://github.com/{repo}/blob/{manifest['commit']}/docs/hardened/firmware-catalog.md"
     template = Template((ROOT / "docs/release/RELEASE_NOTES_TEMPLATE.md").read_text(encoding="utf-8"))
     return template.substitute(
         category=RELEASE_CATEGORIES[manifest["category"]], tag=manifest["tag"],
@@ -277,7 +273,7 @@ def notes_for(repo, version, previous, manifest, inventory):
         baseline=manifest["upstream"]["save_meshcore_commit"], commit=manifest["commit"],
         repo=repo, branding_commit=os.environ.get("GITHUB_WORKFLOW_SHA", manifest["commit"]),
         prepared_date=manifest["prepared_date"], run_id=manifest["run_id"],
-        validation=validation, catalog=catalog,
+        validation=validation,
         inventory=f"{len(inventory['firmware'])} reviewed firmware assets in this release.",
         changes=changes.strip() or "GitHub returned no change entries.",
         known_issues=manifest["known_issues"] or "See the linked validation and firmware catalog for recorded limitations.",

@@ -171,6 +171,9 @@ protected:
   virtual bool permitGatewayTransmit(const Packet&) { return true; }
 #endif
 #ifdef MESHCORE_AUTH_FLOOD
+#ifdef MESHCORE_HOP
+  virtual void onHopFrame(const Packet&) {}
+#endif
   virtual bool deferAuthTransmit(const Packet&) { return false; }
   virtual bool permitAuthTransmit(const Packet&) { return false; }
 #endif

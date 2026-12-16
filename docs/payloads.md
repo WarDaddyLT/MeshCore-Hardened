@@ -15,7 +15,7 @@ Inside each [MeshCore Packet](./packet_format.md) is a payload, identified by th
 * Control data packet
 * Custom packet (raw bytes, custom encryption).
 
-This document defines the stock version-one payloads. The dedicated pilot wraps a legacy group body in a separate [authenticated frame](hardened/authenticated-public-wire-format.md).
+This document defines the stock version-one payloads. See the [signed envelope](hardened/hop-lab.md) for Alpha channel and addressed messages.
 
 NOTE: all 16 and 32-bit integer fields are Little Endian.
 

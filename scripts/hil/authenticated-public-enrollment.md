@@ -1,4 +1,4 @@
-# First Alpha Public enrollment and replay
+# Directed Public pilot enrollment and replay
 
 The Public pilot uses manually provisioned keys and local policy on standalone repeaters. The [pilot wire format](authenticated-public-wire-format.md) defines the author and directed-handoff proofs.
 
@@ -97,4 +97,4 @@ Keep link replay state separate from author counters. Bind the two full endpoint
 | Separate peer link keys or session generations | Advance counters only for the authenticated direction and current session. |
 | Reboot with an unverifiable roster or replay record | Hold protected forwarding and preserve USB recovery and permitted stock operation. |
 
-Measure serialized storage at empty and full enrollment, peak RAM, writes per active author, retained state after failed writes and reboot, and delivery recovery on the exact pilot images. The durable-profile verification plan calls for counter block edges, exhaustion, out-of-order handling, clock changes, mismatched scopes, failed authentication, lost writes, and full capacity. Current pilot results are recorded separately in the [Alpha test report](alpha-test-report.md). Run the physical pilot separately from the stock-client release checks.
+Measure serialized storage at empty and full enrollment, peak RAM, writes per active author, retained state after failed writes and reboot, and delivery recovery on the exact pilot images. The durable-profile verification plan calls for counter block edges, exhaustion, out-of-order handling, clock changes, mismatched scopes, failed authentication, lost writes, and full capacity. Run the physical pilot separately from the stock-client release checks.

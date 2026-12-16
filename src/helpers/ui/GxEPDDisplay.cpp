@@ -163,6 +163,13 @@ void GxEPDDisplay::drawRect(int x, int y, int w, int h) {
   display.drawRect(x*scale_x, y*scale_y, w*scale_x, h*scale_y, _curr_color);
 }
 
+SplashRows GxEPDDisplay::drawSplashLogo(const uint8_t* bits, bool twoLines) {
+  display_crc.update<uint8_t>(bits, 44 * 16);
+  display_crc.update<int>(twoLines);
+  return rasterSplash(bits, display.width(), display.height(), scale_y, 22, twoLines,
+      [this](int x, int y, int w, int h) { display.fillRect(x, y, w, h, _curr_color); });
+}
+
 void GxEPDDisplay::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
   display_crc.update<int>(x);
   display_crc.update<int>(y);

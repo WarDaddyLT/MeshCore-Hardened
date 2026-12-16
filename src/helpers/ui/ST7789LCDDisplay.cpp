@@ -120,6 +120,11 @@ void ST7789LCDDisplay::drawRect(int x, int y, int w, int h) {
   display.drawRect(x * DISPLAY_SCALE_X, y * DISPLAY_SCALE_Y, w * DISPLAY_SCALE_X, h * DISPLAY_SCALE_Y, _color);
 }
 
+SplashRows ST7789LCDDisplay::drawSplashLogo(const uint8_t* bits, bool twoLines) {
+  return rasterSplash(bits, display.width(), display.height(), DISPLAY_SCALE_Y, 22, twoLines,
+      [this](int x, int y, int w, int h) { display.fillRect(x, y, w, h, _color); });
+}
+
 void ST7789LCDDisplay::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
   uint8_t byteWidth = (w + 7) / 8;
 

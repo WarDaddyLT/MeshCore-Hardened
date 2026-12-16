@@ -2,13 +2,13 @@
 
 ## Candidate
 
-- [ ] For `v0.1.0-alpha.1`, verify the full suite run and checksums for 430 targets. Record the run URL, separate actual hardware results from waived or pending checks and use the [community field guide](../hardened/f1-review.md).
+- [ ] Review the [security model](../hardened/project-goals.md), versioned protocol and [validation evidence](../hardened/physical-test-matrix.md). Separate hardware, simulation and compile-only coverage. Identify migration and recovery limits.
 
-- [ ] Select the next tag using [Versioning](VERSIONING.md). For `v0.1.0-prealpha.1`, use one suite candidate that contains all three categories and prepare three separate drafts from it.
+- [ ] Confirm the [next version](VERSIONING.md) for each category. The first is `v0.1.0-alpha.1`. Prepare all three category drafts from one verified suite candidate.
 - [ ] Confirm the build ran on the intended full source SHA and upstream metadata describes the reviewed baseline.
 - [ ] Review `ASSET_INVENTORY.json`. Confirm all planned roles and targets produced every expected format, the category and interface match the board, and license notices are present.
 - [ ] Verify `SHA256SUMS.txt` and run the applicable host and hardware checks on these exact files.
-- [ ] For Alpha and later, supply the reviewable exact-candidate evidence link. Apply the [First Alpha gates](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md#first-alpha-candidate) where applicable and document any untested hardware or compatibility limits.
+- [ ] For Alpha and later, supply the reviewable exact-candidate evidence link. Apply the [hop-by-hop Alpha gates](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/RELEASE.md#hop-by-hop-alpha) where applicable and document any untested hardware or compatibility limits.
 
 ## Draft and approval
 

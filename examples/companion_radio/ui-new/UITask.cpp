@@ -33,6 +33,10 @@
 #endif
 
 #include "icons.h"
+#if defined(MESHCORE_HOP) && defined(WIO_TRACKER_L1) && !defined(WIO_TRACKER_L1_EINK)
+  #include <helpers/ui/HopPage.h>
+  #define UI_WIO_HOP_PAGE
+#endif
 
 class SplashScreen : public UIScreen {
   UITask* _task;
@@ -68,6 +72,9 @@ public:
 class HomeScreen : public UIScreen {
   enum HomePage {
     FIRST,
+#ifdef UI_WIO_HOP_PAGE
+    HARDENED,
+#endif
     RECENT,
     RADIO,
     BLUETOOTH,
@@ -93,6 +100,9 @@ class HomeScreen : public UIScreen {
   NodePrefs* _node_prefs;
   uint8_t _page;
   bool _shutdown_init;
+#ifdef UI_WIO_HOP_PAGE
+  mesh::hop::PageMenu _hopMenu;
+#endif
   AdvertPath recent[UI_RECENT_LIST_SIZE];
 #if UI_DISCOVER_SCREEN
   DiscoveredNode discovered[DISCOVERED_NODES_TABLE_SIZE]; // not circular, latest discovered nodes are not kept
@@ -228,6 +238,19 @@ public:
   }
 
   int render(DisplayDriver& display) override {
+#ifdef UI_WIO_HOP_PAGE
+    if (_page == HomePage::HARDENED) {
+      mesh::hop::PageRows rows;
+      bool enabled = the_mesh.hopEnabled();
+      if (_hopMenu.open(millis())) _hopMenu.render(rows, enabled);
+      else rows.render(the_mesh.hopPeer(), _rtc->getCurrentTime(), the_mesh.hopStorageHealthy(),
+                       the_mesh.hopConfigured(), enabled, the_mesh.hopClockReady(_rtc->getCurrentTime()));
+      display.setTextSize(1);
+      display.setColor(UIColor::primary_txt);
+      rows.draw(display);
+      return 1000;
+    }
+#endif
     display.setColor(UIColor::title_bkg);
     display.fillRect(0, 0, display.width(), 12);
     char tmp[80];
@@ -250,6 +273,9 @@ public:
     }
     int y = 14;
     int x = display.width() / 2 - 5 * (HomePage::Count-1);
+#ifdef MESHCORE_AUTH_FLOOD
+    if (_page != HomePage::FIRST)
+#endif
     for (uint8_t i = 0; i < HomePage::Count; i++, x += 10) {
       if (i == _page) {
         display.fillRect(x-1, y-1, 4, 4);
@@ -551,6 +577,36 @@ public:
   }
 
   bool handleInput(char c) override {
+#ifdef UI_WIO_HOP_PAGE
+    if (_page == HomePage::HARDENED) {
+      using Menu = mesh::hop::PageMenu;
+      if (c == KEY_ENTER) {
+        if (!the_mesh.hopConfigured()) {
+          _task->showAlert("Use USB Rescue", 1300);
+          return true;
+        }
+        switch (_hopMenu.press(the_mesh.hopEnabled(), millis())) {
+          case Menu::Check:
+            if (!the_mesh.checkHopPeer()) _task->showAlert("Check unavailable", 1300);
+            break;
+          case Menu::Next:
+            the_mesh.hopPeer(true);
+            break;
+          case Menu::Toggle:
+            if (!the_mesh.toggleHop()) _task->showAlert("Change failed", 1300);
+            break;
+          default: break;
+        }
+        return true;
+      }
+      if (_hopMenu.open(millis())) {
+        if (c == KEY_RIGHT || c == KEY_NEXT || c == KEY_LEFT || c == KEY_PREV)
+          _hopMenu.move(c == KEY_RIGHT || c == KEY_NEXT, millis());
+        else _hopMenu.close();
+        return true;
+      }
+    }
+#endif
     if (c == KEY_LEFT || c == KEY_PREV) {
       _page = (_page + HomePage::Count - 1) % HomePage::Count;
       return true;

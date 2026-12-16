@@ -1,6 +1,6 @@
 # CLI Commands
 
-[Community Alpha](hardened/f1-review.md) includes opt-in [signed multihop](hardened/authenticated-flood.md). The companion still uses normal channel-text commands. Author verification requires the signed radio profile and an enrolled key.
+Current Hardened commands are in the [repeater CLI](hardened/hardened-repeater-cli.md). [Authenticated multihop CLI forwarding](hardened/project-goals.md#remote-cli-changes) is planned. Current Protected and Locked repeaters block ordinary CLI transit.
 
 This is the imported MeshCore command reference for repeaters, room servers, and sensors. Build options determine which commands are available. For MeshCore Hardened, start with the [Hardened CLI](hardened/hardened-repeater-cli.md) and [enforced settings](hardened/repeater_filter_cli.md). On Hardened repeaters, those pages take precedence for enrollment, filters, path hashes, loop detection, multi-ACKs, and advert intervals.
 
@@ -277,8 +277,6 @@ MeshCore Hardened repeaters use volatile counters through `rules work` and `rule
 
 **Default:** `on`
 
-**Temporary Note:** If you upgraded from an older version to 1.14.1 without erasing flash, this setting is `off` because of [#2118](https://github.com/meshcore-dev/MeshCore/issues/2118)
-
 ---
 
 #### View or change the LoRa FEM receive-path gain state on supported boards
@@ -380,13 +378,9 @@ MeshCore Hardened repeaters use volatile counters through `rules work` and `rule
 **Parameters:**
 - `new_password`: New admin password
 
-**Set by build flag:** `ADMIN_PASSWORD`
+**Hardened repeaters** start without an admin password. Use `password` without an argument to disable password enrollment. The repeater replies with a status message. Existing administrator grants are separate. Check `get acl` and follow [administrator enrollment](hardened/hardened-repeater-cli.md#administrator-enrollment).
 
-**Default:** `password`
-
-**Note:** Command reply echoes the updated password for confirmation.
-
-**Note:** Any node using this password will be added to the admin ACL list.
+Other roles use their own build settings. The shared CLI can echo a changed password. Keep the console private.
 
 ---
 
@@ -415,8 +409,6 @@ MeshCore Hardened repeaters use volatile counters through `rules work` and `rule
 **Default:** `<blank>`
 
 **Note:** `|` characters are translated to newlines
-
-**Note:** Requires firmware 1.12+
 
 ---
 
@@ -485,17 +477,13 @@ MeshCore Hardened repeaters use volatile counters through `rules work` and `rule
 - `set path.hash.mode <value>`
 
 **Parameters:**
-- `value`: Path hash size (0-2)
-  - `0`: 1 Byte hash size (256 unique ids)[64 max flood]
-  - `1`: 2 Byte hash size (65,536 unique ids)[32 max flood]
-  - `2`: 3 Byte hash size (16,777,216 unique ids)[21 max flood]
-  - `3`: DO NOT USE (Reserved) 
+| Mode | Bytes per path hash | Encoded maximum entries |
+| --- | --- | --- |
+| `0` | 1 | 63 |
+| `1` | 2 | 32 |
+| `2` | 3 | 21 |
 
-**Default:** `0`
-
-**Note:** the 'path.hash.mode' sets the low-level ID/hash encoding size used when the repeater adverts. This setting has no impact on what packet ID/hash size this repeater forwards, all sizes should be forwarded on firmware >= 1.14. This feature was added in firmware 1.14
-
-**Temporary Note:** adverts with ID/hash sizes of 2 or 3 bytes may have limited flood propagation in your network while this feature is new as v1.13.0 firmware and older will drop packets with multibyte path ID/hashes as only 1-byte hashes are supported. Consider your install base of firmware >=1.14 has reached a criticality for effective network flooding before implementing higher ID/hash sizes. 
+Mode 3 is reserved. Hardened repeaters accept modes 1 and 2 for their own adverts and default to 1. This setting does not set the forwarding filter. Frame space, configured limits and the route can reduce practical capacity.
 
 ---
 
@@ -511,9 +499,7 @@ MeshCore Hardened repeaters use volatile counters through `rules work` and `rule
   - `moderate`: packets are dropped if repeater's ID/hash appears 2 or more times (1-byte), 1 or more (2-byte), 1 or more (3-byte)
   - `strict`: packets are dropped if repeater's ID/hash appears 1 or more times (1-byte), 1 or more (2-byte), 1 or more (3-byte)
   
-**Default:** `off`
-
-**Note:** When it is enabled, repeaters will now reject flood packets which look like they are in a loop. This has been happening recently in some meshes when there is just a single 'bad' repeater firmware out there (probably some forked or custom firmware). If the payload is messed with, then forwarded, the same packet ends up causing a packet storm, repeated up to the max 64 hops. This feature was added in firmware 1.14
+**Hardened repeater default** is `minimal`. Hardened repeaters reject `off`. See [enforced settings](hardened/repeater_filter_cli.md).
 
 **Example:** If preference is `loop.detect minimal`, and a 1-byte path size packet is received, the repeater will see if its own ID/hash is already in the path. If it's already encoded 4 times, it will reject the packet.  If the packet uses 2-byte path size, and repeater's own ID/hash is already encoded 2 times, it rejects. If the packet uses 3-byte path size, and the repeater's own ID/hash is already encoded 1 time, it rejects. 
 
@@ -668,14 +654,8 @@ MeshCore Hardened repeaters use volatile counters through `rules work` and `rule
 - `set advert.interval <minutes>`
 
 **Parameters:**
-- `minutes`: Interval in minutes rounded down to the nearest multiple of 2 (61 becomes 60) (60-240)
-
-**Default:** `2` on a factory-fresh node, then `0` (disabled) once configured.
-
-**Note:** A new install ships with a 2 minute zero-hop advert interval. Saving
-any setting resets an interval below the 60 minute minimum to `0`, on the
-assumption that the node has now been deliberately configured. To keep zero-hop
-adverts running, set an explicit value in the 60-240 range.
+- Hardened repeaters require `0`, which disables periodic zero-hop adverts.
+- On targets using the baseline shared setting, an enabled interval is 60–240 minutes rounded down to an even number.
 
 ---
 
@@ -901,15 +881,11 @@ region save
 **Parameters:**
 - `filter`: `allowed`|`denied`
 
-**Note:** Requires firmware 1.12+
-
 ---
 
 #### Dump all defined regions and flood permissions
 **Usage:** 
 - `region`
-
-**Serial Only:** For firmware older than 1.12.0
 
 ---
 

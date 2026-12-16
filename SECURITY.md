@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Report the exact Hardened version, target and image hash. The [community Alpha](docs/hardened/f1-review.md) is for field testing. Stock group traffic does not establish an individual sender identity. See [signed multihop](docs/hardened/authenticated-flood.md) for scope, enrollment, recovery and replay limits.
+For the [community Alpha](RELEASE.md), report the exact commit, target, image hash, effective policy and active profile. [Local trust](docs/hardened/project-goals.md) authenticates authors and immediate handoffs. A trusted relay can still be compromised. Protected accepts valid proofs from unlisted relays. Secure requires local relay approval. Stock group text provides no individual author proof. Independent protocol review remains [outstanding](docs/hardened/alpha-backlog.md).
 
 ## Reporting a Vulnerability
 
@@ -39,7 +39,8 @@ discretion.
 In scope:
 - Remote code execution, memory corruption, or denial-of-service via crafted
   radio packets
-- Authentication or encryption bypasses
+- Authentication or encryption bypasses, including forged authorship, unauthorized relay admission and silent downgrade
+- Replay across restart, ineffective revocation, unauthorized CLI changes or false authorization and delivery reports
 - Vulnerabilities in the packet routing or path handling logic
 
 Out of scope:

@@ -26,7 +26,9 @@ $changes
 
 ## Signed multihop
 
-Standard builds include opt-in [signed channel text](https://github.com/$repo/blob/$commit/docs/hardened/authenticated-flood.md). Check the [field guide](https://github.com/$repo/blob/$commit/docs/hardened/f1-review.md) before upgrading. Keep existing data volumes and record the original public identity. Compilation and package verification do not establish radio or Android compatibility.
+Compare the [security model](https://github.com/$repo/blob/$commit/docs/hardened/project-goals.md) with the validation status below. Check the [operator guide](https://github.com/$repo/blob/$commit/docs/hardened/operator-guide.md) for supported modes and recovery. Preserve the existing identity and data volumes. A successful build alone cannot establish authenticated forwarding or hardware compatibility.
+
+**Alpha operating limits.** Match operating profiles throughout the route and synchronize UTC. A one-second clock lead can prevent delivery. Signed channel messages require a repeater. Use local USB for administration. Mixed-mode support and independent protocol review are [deferred](https://github.com/$repo/blob/$commit/docs/hardened/alpha-backlog.md).
 
 ## Known issues
 
@@ -44,4 +46,4 @@ See `ASSET_INVENTORY.json` for the reviewed filename, exact hardware and build t
 
 ## Compatibility warnings
 
-Select the exact hardware, firmware category, interface and flash format. Check the candidate validation report for tested combinations and the [firmware catalog]($catalog) for flashing requirements and pilot limitations. Build coverage and checksum verification alone establish asset integrity and provenance. Use the linked report for hardware coverage.
+Select the exact hardware, firmware category, interface and flash format. Check the candidate validation report for tested combinations and the [firmware catalog](https://github.com/$repo/blob/$commit/docs/hardened/firmware-catalog.md) for target names. Match each downloaded file against the checksum manifest. Check the [installation guide](https://github.com/$repo/blob/$commit/docs/hardened/mode-setup.md) before changing an existing profile.

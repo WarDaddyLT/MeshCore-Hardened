@@ -4,7 +4,8 @@ Import("env")
 name = env["PIOENV"].lower()
 roles = ("_companion_radio_ble", "_companion_radio_usb", "_repeater", "_room_server")
 if any(name.endswith(role) or role + "_" in name for role in roles):
-    flags = ["-DMESHCORE_AUTH_FLOOD"]
+    # Compile hop support into standard images. Activation remains a local choice.
+    flags = ["-DMESHCORE_AUTH_FLOOD", "-DMESHCORE_HOP"]
     if env.PioPlatform().name in ("nordicnrf52", "ststm32"):
         flags.append("-Wl,--wrap=lfs_format")
     if env.PioPlatform().name == "ststm32":

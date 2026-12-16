@@ -21,4 +21,4 @@ The archive was imported into the project's own Git repository. The initial impo
 
 Use the pinned revision for future comparisons. Review and document any later upstream imports before applying them.
 
-The ThinkNode M8 repeater build fix from the source snapshot's `platformio.local.ini` lives in the board's versioned configuration. The current [native workflow](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/run-unit-tests.yml) records CI runs. Use the [Alpha test report](alpha-test-report.md) for subsequent Hardened build and bench evidence.
+The ThinkNode M8 repeater build fix from the source snapshot's `platformio.local.ini` lives in the board's versioned configuration. The current [native workflow](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/run-unit-tests.yml) records CI runs. Use the [five-board report](five-device-test-report.md) for subsequent Hardened build and bench evidence.

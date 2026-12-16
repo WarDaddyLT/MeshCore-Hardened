@@ -16,6 +16,8 @@
 #define USE_LFXO    // 32.768 kHz crystal oscillator
 #define VARIANT_MCK (64000000ul)
 
+// The optional Lite Kit IMU can occupy 0x68. An ACK alone cannot identify a DS3231.
+#define DISABLE_DS3231_PROBE
 #define WIRE_INTERFACES_COUNT   (1)
 
 ////////////////////////////////////////////////////////////////////////////////
