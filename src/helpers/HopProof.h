@@ -1,4 +1,5 @@
 #pragma once
+#include "HopTime.h"
 
 #include <Identity.h>
 #include <Packet.h>
@@ -41,14 +42,14 @@ public:
   bool fresh(uint32_t now, uint32_t issued) {
     if (!started || now < latest) return false;
     latest = now;
-    return issued > started && issued <= now && now - issued < Lifetime;
+    return issued > started && inTimeWindow(now, issued, Lifetime);
   }
 
   bool commit(uint32_t now, uint32_t issued, const Digest& id) {
     if (!fresh(now, issued)) return false;
     Entry* slot = nullptr;
     for (auto& entry : entries) {
-      if (!entry.issued || now - entry.issued >= Lifetime) slot = &entry;
+      if (!inTimeWindow(now, entry.issued, Lifetime)) slot = &entry;
       else if (entry.id.matches(id)) return false;
     }
     if (!slot) return false;

@@ -12,6 +12,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+ASSET_ALIASES = {"RAK_3401_repeater": "RAK_1W_repeater"}
 BUILD = ["bash", str(ROOT / "build.sh")]
 CHECKSUMS = "SHA256SUMS.txt"
 STANDARD_ROLE_MARKERS = {

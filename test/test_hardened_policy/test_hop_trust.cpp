@@ -3,6 +3,7 @@
 #include "../../examples/simple_room_server/HopPins.h"
 #include <helpers/HopEndpoint.h>
 #include <helpers/HopChat.h>
+#include <helpers/HopClock.h>
 #include <helpers/ui/HopPage.h>
 #include <helpers/StaticPoolPacketManager.h>
 
@@ -104,6 +105,19 @@ TEST_F(HopTrust, SecureOnlyNeedsLocalNeighborAndPreservesAuthor) {
   EXPECT_FALSE(forward(b.rules, Mode::Secure, scope, b.replay, 101, b.self, group, nullptr, second));
 }
 
+TEST_F(HopTrust, ProtectedChecksDirectClientButAllowsUnlistedRelay) {
+  ASSERT_EQ(RuleStore::Unknown, b.rules.localTrust(RuleStore::Client, author.pub_key));
+  ASSERT_EQ(RuleStore::Unknown, b.rules.localTrust(RuleStore::Repeater, a.self.pub_key));
+  EXPECT_FALSE(forward(b.rules, Mode::Protected, scope, b.replay, 100, b.self,
+                       group, nullptr, second));
+  ASSERT_TRUE(ingress(Mode::Protected));
+  EXPECT_TRUE(transit(Mode::Protected));
+  Node denied(rng);
+  ASSERT_EQ("OK ", denied.cli("add deny client " + key(author)).substr(0, 3));
+  EXPECT_FALSE(forward(denied.rules, Mode::Protected, scope, denied.replay, 101, denied.self,
+                       group, &first, second));
+}
+
 TEST_F(HopTrust, ProtectedDoesNotConferSecureTransit) {
   ASSERT_TRUE(ingress(Mode::Protected));
   ASSERT_EQ("OK ", b.cli("add allow repeater " + key(a.self)).substr(0, 3));
@@ -165,7 +179,7 @@ TEST_F(HopTrust, BoundedReplayCacheExpiryAndRestart) {
   Digest id{};
   EXPECT_FALSE(replay.commit(100, 100, id));
   EXPECT_FALSE(replay.commit(101, 100, id));
-  EXPECT_FALSE(replay.commit(101, 102, id));
+  EXPECT_FALSE(replay.commit(101, 107, id));
   for (unsigned i = 0; i < 16; ++i) {
     id.bytes[0] = i;
     ASSERT_TRUE(replay.commit(101, 101, id));
@@ -480,7 +494,7 @@ TEST_F(HopWire, PeerBoundsAndCanonicalLengths) {
   EXPECT_FALSE(wire::readBody(message.group, record, 33, true));
 }
 
-TEST_F(HopWire, OneSecondAheadRejectedBeforePolicyThenSameBytesPass) {
+TEST_F(HopWire, OneSecondAheadForwardsOnce) {
   group.issued = 101;
   ASSERT_TRUE(group.sign(scope, author));
   ASSERT_EQ(1, encoder.prepare(scope, author, group, nullptr));
@@ -490,11 +504,9 @@ TEST_F(HopWire, OneSecondAheadRejectedBeforePolicyThenSameBytesPass) {
     ++calls;
     return !relay && author.matches(sender);
   };
-  EXPECT_EQ(wire::Result::Rejected, receiver.accept(dispatcher.received, scope, clock, 100, policy, message));
-  EXPECT_EQ(0u, calls);
-  ASSERT_EQ(wire::Result::Complete, receiver.accept(dispatcher.received, scope, clock, 101, policy, message));
+  ASSERT_EQ(wire::Result::Complete, receiver.accept(dispatcher.received, scope, clock, 100, policy, message));
   EXPECT_EQ(1u, calls);
-  ASSERT_TRUE(forward(a.rules, Mode::Protected, scope, clock, 101, a.self, message.group, nullptr, first));
+  ASSERT_TRUE(forward(a.rules, Mode::Protected, scope, clock, 100, a.self, message.group, nullptr, first));
   EXPECT_FALSE(forward(a.rules, Mode::Protected, scope, clock, 102, a.self, message.group, nullptr, first));
 }
 
@@ -561,6 +573,27 @@ TEST_F(HopWire, SecureEndToEndWithoutSharedRoster) {
                                              message.last, client, finalRelay));
   EXPECT_EQ(0, memcmp(group.signature, message.group.signature, SIGNATURE_SIZE));
   EXPECT_EQ(0, memcmp(group.payload, message.group.payload, group.length));
+}
+
+TEST_F(HopWire, FragmentedLeadSurvivesReassemblyAndForwardQueue) {
+  group.issued = 106;
+  group.length = 179;
+  ASSERT_TRUE(group.sign(scope, author));
+  ASSERT_EQ(3, encoder.prepare(scope, author, group, nullptr));
+  ASSERT_NO_FATAL_FAILURE(transmit(author, 0));
+  EXPECT_EQ(wire::Result::Rejected, receiver.accept(dispatcher.received, scope, clock, 100, allow, message));
+  for (unsigned i = 0; i < 3; ++i) {
+    ASSERT_NO_FATAL_FAILURE(transmit(author, i));
+    ASSERT_EQ(i == 2 ? wire::Result::Complete : wire::Result::Partial,
+              receiver.accept(dispatcher.received, scope, clock, 101, allow, message));
+  }
+  ASSERT_TRUE(forward(a.rules, Mode::Secure, scope, clock, 101, a.self, message.group, nullptr, first));
+  Transmit tx;
+  EXPECT_FALSE(tx.start(a.self, scope, Mode::Secure, 1, 100, message.group, &first));
+  ASSERT_TRUE(tx.start(a.self, scope, Mode::Secure, 1, 101, message.group, &first));
+  EXPECT_TRUE(tx.current(scope, Mode::Secure, 1, 101));
+  EXPECT_TRUE(tx.current(scope, Mode::Secure, 1, 225));
+  EXPECT_FALSE(tx.current(scope, Mode::Secure, 1, 226));
 }
 
 TEST_F(HopWire, RejectMalformedReplayedAndForgedFragments) {
@@ -841,6 +874,36 @@ TEST_F(HopTrust, InterruptedProfileSwitchPreservesBaselineOrHolds) {
   for (unsigned i = 1; i < 4; ++i) EXPECT_EQ(0, fs.files["/f1.cfg"][i]);
 }
 
+TEST_F(HopWire, ResetClockHoldsSignedDataUntilLocalAdminCorrection) {
+  constexpr uint32_t fallback = 1715770351;
+  constexpr uint32_t corrected = 1800000000;
+  TransportKey domain{};
+  memcpy(domain.key, scope.region, sizeof scope.region);
+  for (uint8_t mode : {1, 2}) {
+    MockFS fs;
+    mesh::f1::Storage store;
+    store.begin(&fs, author);
+    auto& config = store.edit();
+    memcpy(config.network, scope.network, 16);
+    strcpy(config.scope, "#bench");
+    ASSERT_TRUE(store.save(author));
+    ASSERT_TRUE(store.setHop(author, mode, 0));
+    Endpoint endpoint;
+    EXPECT_EQ(0u, store.restartFloor());
+    EXPECT_FALSE(endpoint.sync(store, author, domain, 0, fallback));
+    EXPECT_FALSE(endpoint.sync(store, author, domain, 0, fallback + 3600));
+    EXPECT_FALSE(store.reserveTime(author, fallback));
+    ASSERT_TRUE(endpoint.sync(store, author, domain, 0, corrected));
+    ASSERT_TRUE(store.reserveTime(author, corrected));
+    store.begin(&fs, author);
+    Endpoint restarted;
+    EXPECT_FALSE(restarted.sync(store, author, domain, 0, fallback));
+    EXPECT_FALSE(restarted.sync(store, author, domain, 0, corrected + 1));
+    EXPECT_TRUE(restarted.sync(store, author, domain, 0, corrected + 120));
+    EXPECT_EQ(mode, store.hopMode());
+  }
+}
+
 TEST_F(HopWire, RestartFloorRejectsRolledBackClockAndPriorTraffic) {
   MockFS fs;
   mesh::f1::Storage store;
@@ -858,7 +921,7 @@ TEST_F(HopWire, RestartFloorRejectsRolledBackClockAndPriorTraffic) {
   EXPECT_FALSE(store.reserveTime(a.self, now));
   ASSERT_TRUE(store.reserveTime(author, now));
   auto writes = store.writeAttempts();
-  ASSERT_TRUE(store.reserveTime(author, now + 120));
+  ASSERT_TRUE(store.reserveTime(author, now + 120 - MaxClockLead));
   EXPECT_EQ(writes, store.writeAttempts());
   EXPECT_EQ(0u, store.restartFloor());
   EXPECT_EQ(revision, store.revision());
@@ -990,6 +1053,9 @@ TEST_F(HopWire, StatusIsDirectSignedScopedAndBoundToOneChallenge) {
   EXPECT_FALSE(client.canSend(129));
   EXPECT_TRUE(client.canSend(130));
   ASSERT_EQ(1, dispatcher.delivered);
+  EXPECT_FALSE(status::verify(dispatcher.received, scope, a.self, 94, received));
+  EXPECT_TRUE(status::verify(dispatcher.received, scope, a.self, 95, received));
+  EXPECT_FALSE(status::verify(dispatcher.received, scope, a.self, 120, received));
   EXPECT_FALSE(status::verify(dispatcher.received, scope, b.self, 100, received));
   auto wrongScope = scope;
   wrongScope.network[2] ^= 1;
@@ -1187,6 +1253,165 @@ TEST_F(HopTrust, OledFramesFitWioDisplay) {
   captureState(true, true, false);
   captureState(true, false, false);
   captureState(false, false, false);
+}
+
+TEST(HopClock, BoundedLeadPreservesReplayAndExpiry) {
+  Replay replay{90};
+  Digest id{};
+  EXPECT_FALSE(replay.commit(100, 106, id));
+  ASSERT_TRUE(replay.commit(100, 105, id));
+  EXPECT_FALSE(replay.commit(100, 105, id));
+  EXPECT_FALSE(replay.commit(105, 105, id));
+  EXPECT_FALSE(replay.commit(104, 105, id));
+  EXPECT_FALSE(replay.commit(224, 105, id));
+  EXPECT_FALSE(replay.commit(225, 105, id));
+  EXPECT_TRUE(replay.commit(225, 225, id));
+  EXPECT_FALSE(inTimeWindow(UINT32_MAX, 1, 120));
+  EXPECT_FALSE(inTimeWindow(1, UINT32_MAX, 120));
+  EXPECT_TRUE(inTimeWindow(UINT32_MAX - 5, UINT32_MAX, 120));
+}
+
+TEST_F(HopWire, LeadNearReservationEndCannotReplayAfterRestart) {
+  MockFS fs;
+  mesh::f1::Storage store;
+  store.begin(&fs, author);
+  auto& config = store.edit();
+  memcpy(config.network, scope.network, 16);
+  strcpy(config.scope, "#bench");
+  ASSERT_TRUE(store.save(author));
+  ASSERT_TRUE(store.setHop(author, 2, 0));
+  constexpr uint32_t now = 1800000000;
+  ASSERT_TRUE(store.reserveTime(author, now));
+  ASSERT_TRUE(store.reserveTime(author, now + 116));
+  store.begin(&fs, author);
+  ASSERT_TRUE(store.healthy(author));
+  EXPECT_EQ(now + 236, store.restartFloor());
+  Replay restarted{store.restartFloor()};
+  EXPECT_FALSE(restarted.fresh(now + 236, now + 121));
+}
+
+TEST_F(HopWire, ClockRecoveryCrossesTwoRelaysWithLocalTrustOnly) {
+  using hop_admission::clockAllowed;
+  Node target(rng);
+  auto allowRelay = [](Node& n, Node& peer) {
+    ASSERT_EQ("OK ", n.cli("add allow repeater " + key(peer.self)).substr(0, 3));
+  };
+  allowRelay(a, b);
+  allowRelay(b, a);
+  allowRelay(b, target);
+  allowRelay(target, b);
+  for (auto mode : {"normal", "protected", "locked"}) {
+    for (auto* n : {&a, &b, &target}) {
+      n->cli(std::string("mode ") + mode);
+      ASSERT_STREQ(mode, n->rules.modeName());
+    }
+    recovery::Channel client, firstRelay, secondRelay, server;
+    recovery::Frame f{};
+    uint32_t ms = 1000;
+    auto transfer = [&](recovery::Channel& from, const mesh::LocalIdentity& signer,
+                        recovery::Channel& to, const mesh::Identity& next, bool forward) {
+      ASSERT_TRUE(from.queue(pool, f, scope, signer, forward, 1, 1, ms, 0));
+      auto* packet = pool.getNextOutbound(0);
+      ASSERT_NE(nullptr, packet);
+      packet->received_over_radio = true;
+      ms += 500;
+      ASSERT_TRUE(to.receive(*packet, scope, next, ms, f));
+      from.finish(*packet);
+      pool.free(packet);
+    };
+    ASSERT_TRUE(client.session.begin(f, scope, author, target.self, a.self.pub_key, ms));
+    for (unsigned round = 0; round < 2; ++round) {
+      ASSERT_NO_FATAL_FAILURE(transfer(client, author, firstRelay, a.self, false));
+      EXPECT_FALSE(clockAllowed(b.rules, f, false, false, 8));
+      ASSERT_TRUE(clockAllowed(a.rules, f, false, false, 8));
+      ASSERT_NO_FATAL_FAILURE(transfer(firstRelay, a.self, secondRelay, b.self, true));
+      EXPECT_FALSE(clockAllowed(b.rules, f, false, false, 1));
+      ASSERT_TRUE(clockAllowed(b.rules, f, false, false, 8));
+      ASSERT_NO_FATAL_FAILURE(transfer(secondRelay, b.self, server, target.self, true));
+      EXPECT_FALSE(clockAllowed(target.rules, f, true, false, 8));
+      ASSERT_TRUE(clockAllowed(target.rules, f, true, true, 8));
+      if (!round) {
+        ASSERT_TRUE(server.session.challenge(f, scope, b.self.pub_key, ms));
+      } else {
+        uint32_t estimate = 0;
+        ASSERT_TRUE(server.session.consume(f, scope, ms, estimate));
+        EXPECT_EQ(1800000002u, estimate);
+        f.step = recovery::Receipt;
+        wire::writeTime(f.data + 18, estimate);
+      }
+      ASSERT_NO_FATAL_FAILURE(transfer(server, target.self, secondRelay, b.self, false));
+      ASSERT_TRUE(clockAllowed(b.rules, f, false, false, 8));
+      ASSERT_NO_FATAL_FAILURE(transfer(secondRelay, b.self, firstRelay, a.self, true));
+      ASSERT_TRUE(clockAllowed(a.rules, f, false, false, 8));
+      ASSERT_NO_FATAL_FAILURE(transfer(firstRelay, a.self, client, author, true));
+      if (!round) ASSERT_TRUE(client.session.commit(f, scope, ms, 1800000000));
+      else EXPECT_TRUE(client.session.matches(f, scope, ms));
+    }
+  }
+}
+
+TEST_F(HopWire, ClockRecoveryRechecksProofScopeQueueAndDuplicate) {
+  recovery::Channel sender, relay, target;
+  recovery::Frame f{};
+  ASSERT_TRUE(sender.session.begin(f, scope, author, b.self, a.self.pub_key, 1000));
+  ASSERT_TRUE(sender.queue(pool, f, scope, author, false, 1, 2, 1000, 0));
+  auto* p = pool.getNextOutbound(0);
+  ASSERT_NE(nullptr, p);
+  ASSERT_EQ(254, p->getRawLength());
+  EXPECT_FALSE(sender.permit(*p, scope, author, 2, 2, 1001));
+  EXPECT_FALSE(sender.permit(*p, scope, author, 1, 3, 1001));
+  EXPECT_FALSE(sender.permit(*p, scope, author, 1, 2, 61000));
+  ASSERT_TRUE(sender.permit(*p, scope, author, 1, 2, 1001));
+  air.len = p->writeTo(air.bytes);
+  dispatcher.loop();
+  ASSERT_EQ(1, dispatcher.delivered);
+  sender.finish(*p);
+  pool.free(p);
+  auto copy = dispatcher.received;
+  Scope wrong = scope;
+  wrong.network[0]++;
+  EXPECT_FALSE(relay.receive(copy, wrong, a.self, 2000, f));
+  ASSERT_TRUE(relay.receive(copy, scope, a.self, 2500, f));
+  EXPECT_FALSE(relay.receive(copy, scope, a.self, 3000, f));
+  ASSERT_TRUE(relay.queue(pool, f, scope, a.self, true, 1, 1, 3100, 0));
+  p = pool.getNextOutbound(0);
+  ASSERT_NE(nullptr, p);
+  p->received_over_radio = true;
+  copy = *p;
+  copy.payload[offsetof(recovery::Frame, proof)] ^= 1;
+  copy.transport_codes[0] = wire::code(copy, scope);
+  EXPECT_FALSE(target.receive(copy, scope, b.self, 4000, f));
+  ASSERT_TRUE(target.receive(*p, scope, b.self, 4500, f));
+  EXPECT_EQ(1, f.hops);
+  EXPECT_TRUE(a.self.matches(f.sender));
+  EXPECT_TRUE(b.self.matches(f.destination()));
+  relay.finish(*p);
+  pool.free(p);
+}
+
+TEST_F(HopWire, ClockWriteNeedsOutstandingChallengeAndIsSingleUse) {
+  recovery::Session client, server;
+  recovery::Frame f{};
+  ASSERT_TRUE(client.begin(f, scope, author, b.self, author.pub_key, 1000));
+  ASSERT_TRUE(server.challenge(f, scope, a.self.pub_key, 2000));
+  auto other = f;
+  other.data[0] ^= 1;
+  EXPECT_FALSE(client.commit(other, scope, 3000, 1800000000));
+  ASSERT_TRUE(client.commit(f, scope, 3000, 1800000000));
+  other = f;
+  other.data[0] ^= 1;
+  uint32_t estimate = 0;
+  EXPECT_FALSE(server.consume(other, scope, 4000, estimate));
+  auto timed = server;
+  EXPECT_FALSE(timed.consume(f, scope, 62000, estimate));
+  EXPECT_FALSE(recovery::Session{}.consume(f, scope, 4000, estimate));
+  ASSERT_TRUE(server.consume(f, scope, 4000, estimate));
+  EXPECT_EQ(1800000001u, estimate);
+  EXPECT_FALSE(server.consume(f, scope, 4001, estimate));
+  f.step = recovery::Receipt;
+  EXPECT_TRUE(client.matches(f, scope, 5000));
+  client.cancel();
+  EXPECT_FALSE(client.matches(f, scope, 5001));
 }
 
 } // namespace

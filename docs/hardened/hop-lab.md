@@ -26,11 +26,11 @@ Use the first seven ASCII bytes shown for each domain followed by byte 1. Concat
 | Relay | `MCH-HOP`, version, author digest, relay key, mode (1), hop count (1), path padded on the right with zero bytes to 64 bytes |
 | Fragment | SHA-256 of `MCH-FRG`, version, network, region, packet header, encoded path length, actual path, fragment prefix and fragment data |
 
-The author digest is the stable message ID. The relay replaces the previous handoff while preserving the original signature. Issue time is in seconds. A sender must choose a fresh nonce for each original message. Retransmission of the same original keeps its nonce. The receiver accepts messages strictly newer than its initialization time, no later than its clock and younger than 120 seconds. Unavailable time and clock rollback fail closed. Sixteen live digests fit in each volatile replay table. Full tables refuse new messages until expiry. Host tests use synthetic time. The [five-board clock experiment](five-device-test-report.md#controlled-clock-comparison) used device clocks.
+The author digest is the stable message ID. The relay replaces the previous handoff while preserving the original signature. Issue time is in seconds. A sender must choose a fresh nonce for each original message. Retransmission of the same original keeps its nonce. The receiver accepts messages strictly newer than its initialization time, at most five seconds ahead of local UTC and younger than 120 seconds. Signed status reports use the same lead allowance and expire at 20 seconds. Local timers never use the allowance. A digest accepted five seconds early can occupy a slot for 125 seconds. The relay preserves the author’s issue time, so the allowance does not accumulate across hops. Unavailable time and clock rollback fail closed. Sixteen live digests fit in each volatile replay table. Full tables refuse new messages until expiry. Host tests use synthetic time. The [five-board clock experiment](five-device-test-report.md#controlled-clock-comparison) used device clocks.
 
 ### Restart protection for signed group text
 
-After proof and policy checks, before a relay queues the message or a client delivers it, the firmware reserves UTC seconds through the current time plus 120 seconds. Messages inside that reservation need no further time write. The two F1 journals and their commit witness must agree. Clock entries use the reserved slot equal to roster capacity, carry the upper bound in the value field and leave the profile revision and F1 counters unchanged. Compaction copies the bound into the base entry. No sender, path or content goes into a clock entry.
+After proof and policy checks, before a relay queues the message or a client delivers it, the firmware reserves UTC seconds through the current time plus 120 seconds. A reservation is reused only while it covers local UTC plus the full five-second lead. This can renew the reservation five seconds earlier. The two F1 journals and their commit witness must agree. Clock entries use the reserved slot equal to roster capacity, carry the upper bound in the value field and leave the profile revision and F1 counters unchanged. Compaction copies the bound into the base entry. No sender, path or content goes into a clock entry.
 
 On restart, the endpoint waits until UTC reaches the saved bound and then rejects every issue time at or before initialization. This covers the latest possible accepted timestamp even if power failed immediately after delivery. A restart can therefore delay service and discard fresh messages during recovery. Advancing the clock far into the future can extend the hold. A failed reservation suppresses delivery or forwarding. An interrupted update can leave storage on hold.
 
@@ -111,3 +111,20 @@ Ten trials used 32-byte text, a four-byte sender name, two-byte path entries, an
 | B processing the complete one-frame ingress through preparing the outgoing record | 102.5 | 103.5 |
 
 The relay measurement includes repeated proof checks and handoff signing. It excludes outgoing fragment encoding, scheduling, USB movement and radio airtime. The verification measurement is a separate repeat after successful receipt. No stock comparison, over-air latency, practical maximum hop count, durable replay test or RAK/Solar timing is established by this run.
+
+## Signed clock recovery v1
+
+The [recovery implementation](../../src/helpers/HopClock.h) uses scoped control header `0xac`, zero path bytes, two transport codes and a 248-byte body. Each transmission occupies 254 bytes. The fixed body contains the stage (1), administrator and target public keys (32 each), stage data (22), origin signature (64), relay count (1), current sender public key (32) and handoff signature (64). The two SHA-256 transcripts start with `MCH-RTC` and domain byte 1 or 2, then the 16-byte network and 16-byte region. The origin signs the fields through stage data. Each sender signs all fields through the immediate sender key. Relays preserve origin evidence and replace the handoff. Recovery uses a separate flood capped at eight forwarding relays and the local flood limit. It does not carry arbitrary commands or chat.
+
+| Stage | Signer | Stage data |
+|---|---|---|
+| 1 Query | Administrator | 10 random bytes and 12 zeros |
+| 2 Challenge | Target | Query prefix and 12 fresh target bytes |
+| 3 Set | Administrator | First 18 bytes of SHA-256 of challenge data and four-byte little-endian UTC |
+| 4 Receipt | Target | Same token and actual RTC readback |
+| 5 Login | Administrator | 18 random bytes and four zeros |
+| 6 Authorized | Target | Login prefix and current RTC reading |
+
+A target checks its current ACL and local denies on each request. Login reports existing administrator membership. No forwarding grant, login response or transport code permits a clock write. Only a signed Set matching the target’s live, single-use challenge can change the RTC. Reboot discards the challenge. Endpoint timers use elapsed milliseconds. The target estimates return travel from half the challenge round trip and refuses backward changes. A delayed or asymmetric route can introduce error. The operator must supply correct UTC and verify that traffic resumes. The persisted signed-data restart boundary remains in force.
+
+Relays suppress eight recently verified records for 120 seconds and admit at most one verification attempt per 250 ms. Old queries can consume capacity or elicit a fresh challenge after cache loss. They cannot by themselves set time. A full cache, lost response, policy change, timeout or congestion can require a retry. The signed fields expose identities and time to observers. This protocol depends on fresh device entropy, trusted administrator keys and correct local trust configuration. It has not had an independent security review.

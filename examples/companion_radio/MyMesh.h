@@ -1,6 +1,7 @@
 #pragma once
 #ifdef MESHCORE_HOP
 #include <helpers/HopEndpoint.h>
+#include <helpers/HopClock.h>
 #include <helpers/HopChat.h>
 #endif
 #ifdef MESHCORE_AUTH_FLOOD
@@ -293,6 +294,11 @@ private:
   mesh::f1::Service _auth;
 #ifdef MESHCORE_HOP
   mesh::hop::Endpoint _hop;
+  mesh::hop::recovery::Channel _recovery;
+  bool recoveryScope(mesh::hop::Scope& scope);
+  void receiveRecovery(const mesh::Packet& p);
+  bool startRecovery(const mesh::Identity& target, bool login);
+
   mesh::hop::Chat _hopChat;
   bool queueHopPeer(ContactInfo&, mesh::Packet*, bool, uint32_t);
   int sendHopText(ContactInfo&, uint32_t, uint8_t, const char*, uint32_t&, uint32_t&);
@@ -303,6 +309,10 @@ private:
   bool deliverGroup(mesh::Packet& inner);
   void authFinished(mesh::Packet* p, bool sent) {
 #ifdef MESHCORE_HOP
+    if (p->auth_job == mesh::hop::recovery::Job) {
+      _recovery.finish(*p);
+      return;
+    }
     if (p->auth_job == mesh::hop::status::Job) {
       _hop.control.finish(*p);
       return;

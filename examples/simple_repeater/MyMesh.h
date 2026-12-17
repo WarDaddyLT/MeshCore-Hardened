@@ -1,6 +1,7 @@
 #pragma once
 #ifdef MESHCORE_HOP
 #include <helpers/HopEndpoint.h>
+#include <helpers/HopClock.h>
 #endif
 #ifdef MESHCORE_AUTH_FLOOD
 #include <helpers/AuthFlood.h>
@@ -256,6 +257,10 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   mesh::f1::Service _auth;
 #ifdef MESHCORE_HOP
   mesh::hop::Endpoint _hop;
+  mesh::hop::recovery::Channel _recovery;
+  bool recoveryScope(mesh::hop::Scope& scope);
+  void receiveRecovery(const mesh::Packet& p);
+
   bool hopReady();
   void onHopFrame(const mesh::Packet& p) override;
   mesh::Packet _hopInner;
@@ -263,6 +268,10 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
 #endif
   void authFinished(mesh::Packet* p, bool sent) {
 #ifdef MESHCORE_HOP
+    if (p->auth_job == mesh::hop::recovery::Job) {
+      _recovery.finish(*p);
+      return;
+    }
     if (p->auth_job == mesh::hop::status::Job) {
       _hop.control.finish(*p);
       return;

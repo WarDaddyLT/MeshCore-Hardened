@@ -4,7 +4,7 @@ Choose one profile across the entire route. Configure repeaters over USB and com
 
 | Profile | Repeater | Client |
 | --- | --- | --- |
-| [Normal](#normal) | Normal policy with signed services off | Stock messaging |
+| [Normal](#normal) | Normal policy with signed chat off | Stock messaging |
 | [Protected](#protected-with-local-trust) | Protected policy plus explicit local client grants | Protected, verified handoff required for channels |
 | [Secure](#secure-with-local-trust) | Locked policy plus explicit client and neighbouring relay grants | Secure, pin the approved final relay |
 
@@ -52,7 +52,7 @@ On a repeater with an inherited Restricted policy, inspect the existing rules, d
 
 ## Prepare local trust
 
-Standard companion and repeater images include the local trust protocol. **Match profiles on the entire route.** Mixed profiles are unsupported. Signed channel text requires a repeater. A sender clock even one second ahead can prevent forwarding. The current scope includes encrypted channel and private text. Login, remote commands and other unsupported send requests return an error while the new mode is active. Use physical USB for activation and changes. Keep this experimental configuration on controlled test devices.
+Standard companion and repeater images include the local trust protocol. **Match profiles on the entire route.** Mixed profiles are unsupported. Signed channel text requires a repeater. Signed messages can lead each receiver’s clock by up to five seconds. Older builds reject any lead. The current scope includes encrypted channel and private text. Signed administrator login and clock recovery are supported separately. Other remote commands and unsupported send requests return an error while the new mode is active. Use physical USB for activation and changes. Keep this experimental configuration on controlled test devices.
 
 Build representative standard images without extra flags.
 
@@ -140,6 +140,30 @@ The room server can relay signed traffic separately from its own room posts. Its
 Room relay coverage is limited to host policy tests and a Wio build. Validate with disposable devices before deployment.
 
 ## Restart and clock recovery
+
+### Signed multi-hop recovery
+
+Use a current Hardened companion and updated repeater firmware throughout the path. The [two-relay test](five-device-test-report.md#signed-multi-hop-clock-recovery--17-december-2026) ran in host simulation. Physical multi-hop operation and phone UI support still need validation. This operation works independently of the signed chat clock hold. It addresses one repeater at a time. Intermediates can participate with a reset RTC and never adopt the transmitted time.
+
+1. Before deployment, provision the same `auth net` and named `auth scope` on all participants, including Normal-mode nodes using this extension. Enable flooding for the region. Save the verified repeater contact on the companion and use `setperm <full-admin-public-key> 3` on the target. Preserve access to USB for recovery.
+2. Allow the administrator as a local client at ingress. Approve adjacent repeaters in both directions for Normal and Secure signed recovery. Protected accepts a verified relay unless denied. A Secure companion must pin its last relay. Local denies, blocked control traffic, disabled forwarding and unhealthy storage can prevent recovery.
+3. Check UTC on the administrator device and select the configured region. In Protected or Secure use empty-password login with the enrolled identity if the app requires login. Send the exact repeater CLI command `clock sync`. The companion uses a signed challenge and response even without a prior login. In Normal, `clock sync` retains stock behaviour. Use `clock sync signed` explicitly to request signed recovery in any mode.
+4. Look for `OK - clock set UTC <epoch>` from the target. A send confirmation only means queued. If the receipt is lost the clock might already have changed. Wait for the exchange to expire before retrying. The companion permits one exchange at a time for up to 60 seconds. A full relay cache can delay retries for up to two minutes.
+5. Check signed traffic after the restart hold. If multiple clocks were lost, repeat the operation for each affected target. No time is distributed automatically. A clock ahead of the estimate requires the direct reset procedure below.
+
+Only login and clock correction use this path. Arbitrary CLI commands, password enrollment and remote `clkreboot` are outside the signed exchange. The [wire format and limitations](hop-lab.md#signed-clock-recovery-v1) describe delay estimation and the eight-relay limit.
+
+### Direct fallback and USB
+
+A repeater can accept a **direct administrator login** while its signed data service is waiting for UTC. Leave the repeater in Protected or Secure. Neighbour clocks stay unchanged. Each relay with a lost clock needs its own correction.
+
+1. Before deployment, provision the administrator’s full public key in the repeater ACL and save the repeater as a contact on the admin device. A forwarding grant alone does not confer administrator access. Explicit denies still apply.
+2. Within direct range, check the admin device’s UTC and select a zero-hop route to the saved repeater. Use an ordinary MeshCore management client. If the companion has signed mode enabled, explicitly turn it off on the Wio or use `auth hop pause stock` in USB Rescue and reboot. Keep ordinary messaging paused during maintenance because the companion now sends stock traffic.
+3. Log in using the existing ACL identity. Run `clock` and, if the repeater is behind, `clock sync`. The existing command sets the repeater to the sender timestamp plus one second. Check `clock` again. The command refuses to move time backwards.
+4. Only if the repeater is ahead and needs to be reset, use `clkreboot`. It sets the clock to 15 May 2024 and immediately reboots with no reply. Reconnect and use `clock sync`. A reset does not clear a persisted replay boundary.
+5. Restore the companion’s signed mode using the Wio menu or `auth hop resume` in USB Rescue and reboot. Allow the restart hold to expire and send a fresh signed test message. A successful login alone does not verify forwarding.
+
+With physical USB access, use `time <current-Unix-seconds>` to advance a repeater. The USB console has no remote sender timestamp for `clock sync`. The signed service treats dates before 1 January 2025 as unsynchronized, including the default reset date. A plausible but inaccurate later date can still cause delivery failures.
 
 For both Protected and Secure profiles, use physical `auth hop clock` on a client or repeater to read `restart_floor_utc` in Unix seconds. Zero means no prior reservation was loaded at boot. This value is a lower bound for startup, not the current time. Check UTC against a reliable source and wait for it to reach the bound. A quick reboot after receiving group traffic can cause up to 120 seconds of **Clock hold** with an accurate clock. A clock moved backwards during operation must also catch up to the last observed time. Send a new message after recovery.
 

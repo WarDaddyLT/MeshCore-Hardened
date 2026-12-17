@@ -4,13 +4,15 @@ Each candidate contains an `ASSET_INVENTORY.json` file generated from its resolv
 
 Each firmware row records the existing filename, exact build target and case-sensitive hardware identifier, category, applicable interfaces, any remaining target qualifier, format and merged-image variant, independent version, full source commit, byte size, SHA-256 and validation status. The uploaded firmware keeps the existing candidate filename and bytes. License files, release metadata and GitHub-generated source archives sit outside firmware totals.
 
+The RAK WisMesh 1W repeater includes two additional download names, `RAK_1W_repeater` in UF2 and ZIP formats. Each inventory row uses `alias_of` to identify the matching `RAK_3401_repeater` filename. Both names must have identical bytes. They count separately as assets and share a single build target.
+
 | State | Meaning |
 | --- | --- |
 | Verified | Candidate file matches its planned target, packaging format, source revision and checksum. |
 | Approved | The draft preparer attested to reviewing the verified inventory. The draft still requires publication approval. Hardware test coverage comes from the evidence report. |
 | Missing | An expected target or format, checksum-listed file or required metadata file is absent. |
 | Unsupported | A target lies outside the selected profile or the expected formats for its packaging platform. |
-| Duplicate | A checksum list or GitHub asset list repeats a filename, or distinct names claim the same target and format. |
+| Duplicate | A checksum list or GitHub asset list repeats a filename, or distinct names claim the same target and format outside the verified alias mapping. |
 | Unclassified | A target or filename fails classification, or a candidate file falls outside its checksum list. |
 | Failed validation | A listed file fails its hash, size or source revision check, or required review evidence is missing. |
 

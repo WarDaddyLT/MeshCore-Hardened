@@ -1,4 +1,6 @@
-# Five-device application test report · 16 December 2026
+# Five-device application test report · 16–17 December 2026
+
+**Latest results.** The [clock tolerance rerun](#bounded-clock-lead--17-december-2026) passed all 15 wired sends. [Direct clock recovery](#direct-administrator-clock-recovery--17-december-2026) succeeded over USB. [Signed multi-hop clock recovery](#signed-multi-hop-clock-recovery--17-december-2026) passed in host simulation. Only the outgoing request was checked on a physical companion. These results cover different local builds. The GitHub candidate requires separate verification.
 
 **Original run.** The first full chain passed 21 of 24 routing cases. Three Protected sends from D failed. All three passed on a separate clock-aligned retry. Six additional Secure payload samples passed. That makes **30 passes and 3 failures in 33 five-board attempts**. The first failures still count. See the [clock comparison](#controlled-clock-comparison) and [current Alpha scope](alpha-backlog.md). The 44 earlier attempts used fewer boards.
 
@@ -205,9 +207,9 @@ Each round sent fresh channel text, cleared D's path and sent private discovery,
 
 All nine aligned attempts delivered exactly once. Both private classes returned matching acknowledgements and the expected flags. In all six offset attempts only D transmitted, E received every origin frame, E's sampled time was earlier than the signed issue second, C received nothing and no ACK arrived. Discovery never learned a route, so the subsequent direct request actually flooded. This does not isolate a failure of an already learned direct route.
 
-The native test `HopWire.OneSecondAheadRejectedBeforePolicyThenSameBytesPass` feeds the identical signed frame to the production receiver at issue time minus one second, then at issue time. The first call rejects before admission. The second verifies and permits forwarding. The replay check then rejects another forward. See [freshness](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/HopProof.h), [receiver](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/HopFrames.h) and [rerun instructions](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/five-device.md#protected-clock-comparison).
+The original native test `HopWire.OneSecondAheadRejectedBeforePolicyThenSameBytesPass` feeds the identical signed frame to the production receiver at issue time minus one second, then at issue time. The first call rejects before admission. The second verifies and permits forwarding. The replay check then rejects another forward. See [freshness](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/HopProof.h), [receiver](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/HopFrames.h) and [rerun instructions](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/five-device.md#protected-clock-comparison).
 
-This establishes a sufficient cause for the pattern and explains the missing route. The historical APP-058 clock readings matched, so its individual loss cannot be attributed conclusively. The firmware still rejects future timestamps. Accurate UTC is required even if the offset is small.
+This establishes a sufficient cause for the pattern and explains the missing route. The historical APP-058 clock readings matched, so its individual loss cannot be attributed conclusively. The tested build rejected all future timestamps. The later clock tolerance change is tracked separately below.
 
 After the experiment the host restored Secure, verified both client pins and all three repeater profiles, waited for the stored restart bounds and checked matching clocks on all five boards. The devices remain on the isolated USB applications.
 
@@ -232,3 +234,80 @@ The resolved PlatformIO configuration loaded the shared standard firmware script
 The [ten operating and menu frames](_assets/hop-oled.png) and [four recovery frames](_assets/hop-oled-recovery.png) replay production drawing calls with synthetic states and the Wio GFX font. Each frame represents 128 × 64 pixels enlarged three times for review. Owner review remains open.
 
 The release packager also built one target per interface or role using the local label `alpha-check`. Both UF2 and application ZIP checksums matched for the T-Echo Lite USB companion, Wio BLE companion, Wio repeater and Wio room server. These eight files are local checks from a modified worktree. No release was published.
+
+## Direct administrator clock recovery · 17 December 2026
+
+**Setup.** Local changes on `30ba5aa` with the full applications and RF-disabled USB overlay. The test removed the experimental time-source grants. C (T-Echo Lite) explicitly paused signed messaging with `auth hop pause stock`. B (Wio L1) remained in Secure with the Locked policy. The USB host connected only C and B for the login test. The operator ran `clkreboot` over USB on B, verified the fallback date, and temporarily provisioned the lab administrator key locally. The administrator’s companion had current UTC. The [reusable exchange](../../scripts/hil/admin_clock.py) uses the ordinary companion login and CLI commands. It records counts and clocks, without message content.
+
+| Check | PASS criterion | Observation |
+|---|---|---|
+| Reset | Repeater reports a reset time below its stored replay boundary and retains Secure | B reported 1715770366 with floor 1797505051 and healthy storage |
+| Direct login | C receives the administrator login confirmation while B remains behind | One request and one response. B still reported 1715770379 |
+| Remote `clock sync` | C receives the success reply and the two clocks are within two seconds | One request and one response. C read 1797507332 and B read 1797507333 |
+| Revocation | Temporary ACL permission removed. A new login reaches B without a successful response | USB ACL readback confirmed removal. B received one request and sent zero responses in eight seconds |
+| Isolation | B alone changes its clock | Both other Wios still showed May 2024 before separate setup for the traffic check |
+
+The operator removed the temporary contact and resumed C’s signed profile. A and E received separate local time corrections. Both clients were aligned for the traffic test. B retained the time established through the admin connection.
+
+| Slots | USB build artifact | SHA-256 |
+|---|---|---|
+| A, B, E | WioTrackerL1_repeater DFU ZIP | `ad7ec72c254bf1348d706193196e457933145a4045adf5acb9c232a5f18cfb09` |
+| C | LilyGo_T-Echo-Lite_companion_radio_usb DFU ZIP | `ba5c0ec0a74c607774b2923801c0f5ba96be44d0829532bfd0b9c4f4fd403a22` |
+| D | ThinkNode_M5_companion_radio_usb BIN | `b50c2058aeaea2de4010907d16846f7b9d1dfe3c14054fadf2b4fd368b33e93e` |
+
+This establishes direct recovery in Secure on the USB fixture. Protected and Secure clock holds were tested in native code. No over-air administration, multi-hop CLI, actual battery loss or autonomous network recovery was demonstrated. The [operator procedure](mode-setup.md#restart-and-clock-recovery) requires a correction on each affected relay.
+
+### Signed traffic after direct recovery
+
+The wired path was C ↔ A ↔ B ↔ E ↔ D, all in Secure. Each send required observed traffic through all three relays, matching device counters, exactly one destination delivery and a matching acknowledgement for private messages. Counts below include response traffic.
+
+| Send | Relay transmissions A / B / E | Deliveries | Private acknowledgement | Result |
+|---|---|---|---|---|
+| C → D channel | 2 / 2 / 2 | 1 | N/A | PASS |
+| D → C channel | 0 / 0 / 0 | 0 | N/A | FAIL |
+| C → D private flood | 5 / 5 / 5 | 1 | Yes | PASS |
+| D → C private direct | 5 / 5 / 5 | 1 | Yes | PASS |
+| D → C new channel send after waiting for matching clocks | 2 / 2 / 2 | 1 | N/A | PASS |
+
+On the failed send D issued at 1797524455. E read 1797524454 before the send and did not forward. The packet never reached B. This is consistent with future timestamp rejection, but the pre-send reading cannot establish E’s clock at verification. No clock was written for the retry. All five read 1797526247 and the new send succeeded. The original failure remains open. All five devices were left on the RF-disabled builds.
+
+## Bounded clock lead · 17 December 2026
+
+**Setup.** Local changes on `30ba5aa` with all five devices flashed using the RF-disabled application overlay. Secure was active on the whole path. D (ThinkNode M5) sent to C (T-Echo Lite) through E, B and A (Wio L1). The [clock comparison](../../scripts/hil/five_clock.py) alternated aligned controls with E set one second behind D. Each round sent channel text, cleared the learned route for private discovery and then used the learned route for private direct text. The historical comparison above used Protected. These are separate runs with different profiles.
+
+**Pass criteria.** A signed issue timestamp with the requested offset against E’s pre-send reading, observed transmissions on all three relays, matching driver counters and exactly one recipient delivery. Private traffic also requires the expected flood/direct choice and a matching acknowledgement. Clock samples taken after USB frame injection provide additional timing evidence. They cannot identify the exact instant of the firmware check.
+
+| Slots | RF-disabled artifact | SHA-256 |
+|---|---|---|
+| A, B, E | WioTrackerL1_repeater DFU ZIP | `8a427c17858a445addba94469278745443c8b7c71592010c256557ea216cda07` |
+| C | LilyGo_T-Echo-Lite_companion_radio_usb DFU ZIP | `604b9edb9091092602b83425f30f60b4b6d4c96f351f264f888c7f6ce7a05f72` |
+| D | ThinkNode_M5_companion_radio_usb BIN | `c0c9164403a352097f5afceaa0c776a93944b4d2f47519351a29cd70f5f32bfc` |
+
+**Software checks.** All 155 native and 69 Python tests passed. `HopWire.OneSecondAheadForwardsOnce` checks Protected admission and replay. `HopWire.FragmentedLeadSurvivesReassemblyAndForwardQueue` checks Secure fragmentation, the five-second acceptance boundary, rejection at six seconds and expiry at age 120. Additional tests cover status freshness, rollback, duplicate rejection and the persistent restart boundary. Eight standard PlatformIO targets compiled within RAM and flash limits, including RAK 3401 and SenseCap Solar. These builds were separate from the USB test images.
+
+| Secure cases | D lead over E | Channel | Private discovery | Private direct |
+|---|---:|---|---|---|
+| CLK-01–03 | 0 s | PASS | PASS + ACK | PASS + ACK |
+| CLK-04–06 | 1 s | PASS | PASS + ACK | PASS + ACK |
+| CLK-07–09 | 0 s | PASS | PASS + ACK | PASS + ACK |
+| CLK-10–12 | 1 s | PASS | PASS + ACK | PASS + ACK |
+| CLK-13–15 | 0 s | PASS | PASS + ACK | PASS + ACK |
+
+All 15 sends delivered once. All ten private sends returned matching acknowledgements. In all six offset cases E still read one second behind the issue time on the first post-injection sample. The offline audit verified both this run and the historical failures under separate expectations. This resolves the reproducible one-second rejection. The precise cause of each historical loss remains unconfirmed.
+
+The host realigned the clocks after testing. All five read 1797527127 at final inspection, within one second of the host. B’s temporary administrator grant remained absent. All five devices remain on the RF-disabled builds. The five-second limit was tested in native code. Physical coverage here was zero and one second of lead over USB.
+
+## Signed multi-hop clock recovery · 17 December 2026
+
+Local changes on `30ba5aa`. The [clock protocol](hop-lab.md#signed-clock-recovery-v1) is a separate build from the earlier clock tolerance and zero-hop runs. The [operator procedure](mode-setup.md#signed-multi-hop-recovery) requires a configured network and region, local transit permissions and a target administrator ACL entry.
+
+| Layer | Setup and pass requirement | Result |
+|---|---|---|
+| Host admission | Reject the unlisted direct client. Admit the same signed original via a valid unlisted Protected relay. Reject when the original author is explicitly denied. | PASS · `HopTrust.ProtectedChecksDirectClientButAllowsUnlistedRelay` |
+| Host recovery | Two local-trust relays between administrator and target. Exercise the four stages and signed readback separately in Normal, Protected and Locked (Secure). Require target authorization, correct issue-time adjustment and matching receipt. | PASS · `HopWire.ClockRecoveryCrossesTwoRelaysWithLocalTrustOnly` |
+| Host rejection | Reject mismatched scope, modified proof, changed queue policy, duplicates, expired, missing, mismatched and already consumed challenges. | PASS · `HopWire.ClockRecoveryRechecksProofScopeQueueAndDuplicate` and `HopWire.ClockWriteNeedsOutstandingChallengeAndIsSingleUse` |
+| USB request | ThinkNode M5 D, RF disabled. Issue `clock sync` using a saved contact. Check frame size, type, origin, destination and zero initial hops. | PASS · one 254-byte query emitted. No response was supplied. |
+| Physical chain | T-Echo C through Wios A and B to Wio E, all Wio clocks reset. Require admin login, every relay transmission, target-only correction within five seconds, authenticated receipt, and rejection after revocation. | BLOCKED · the four boards disappeared from USB at bootloader entry. No new administrator grant was installed. |
+| Radio and stock application UI | Verify over-air timing, command availability and response presentation separately. | BLOCKED · no RF or phone application test |
+
+The ThinkNode USB BIN SHA-256 was `03398f74b115ef05c1a2ee883982d02515316f65ccd7146582904b5c0a4b74f9`. The [wired helper](../../scripts/hil/admin_clock.py) records stage and counter evidence without traffic contents. All 159 native tests, 69 Python tests and eight representative standard builds passed. The host tests exercise the production protocol and policy helpers. They do not execute the destination hardware RTC or verify the full physical exchange.

@@ -1,4 +1,5 @@
 #pragma once
+#include "HopTime.h"
 #include "AuthFloodFrame.h"
 
 namespace mesh {
@@ -194,13 +195,19 @@ public:
   }
   uint8_t pins() const { return good ? live.pins : 0; }
   uint32_t revision() const { return live.revision; }
+  // The volatile RTC and clkreboot both start in May 2024. The old
+  // January 2024 cutoff accidentally admitted that fallback on first use.
+  // Match the minimum wall time used by repeater advert probation.
+  static constexpr uint32_t EarliestUTC = 1735689600u; // 2025-01-01
   uint32_t restartFloor() const { return bootFloor; }
   // Call only after admission and proof verification, before external effects.
   bool reserveTime(const Identity& id, uint32_t now) {
     constexpr uint32_t span = 120;
-    if (!healthy(id) || !hopMode() || now < 1704067200u || now < bootFloor ||
+    if (!healthy(id) || !hopMode() || now < EarliestUTC || now < bootFloor ||
         now > UINT32_MAX - span) return false;
-    if (now <= through) return true;
+    // Cover every accepted issue time even at the end of a reservation.
+    static_assert(hop::MaxClockLead <= span, "Clock lead exceeds reservation");
+    if (now + hop::MaxClockLead <= through) return true;
     const uint32_t next = now + span;
     if (entries >= Limit) {
       scratch = live;

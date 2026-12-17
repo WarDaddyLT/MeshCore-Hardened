@@ -265,7 +265,7 @@ public:
     Slot* match = nullptr;
     Slot* freeSlot = nullptr;
     for (auto& s : slots) {
-      if (s.mask && (now - s.started >= 30 || now - s.issued >= Replay::Lifetime)) s.mask = 0;
+      if (s.mask && (now - s.started >= 30 || !inTimeWindow(now, s.issued, Replay::Lifetime))) s.mask = 0;
       if (!s.mask) freeSlot = &s;
       else if (s.matches(p, bytes)) match = &s;
     }

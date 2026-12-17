@@ -52,10 +52,10 @@ Select normal, protected, retry, secure or lengths. Retry requires Protected and
 
 ## Protected clock comparison
 
-Use `python3 scripts/hil/five_clock.py .working/five-device-report/timing-results.jsonl` to recheck the original private observations offline. To repeat the physical experiment, prepare all five USB lab applications in Protected with valid ingress approvals and the original chain. Supply a Protected profile using the schema above.
+Use `python3 scripts/hil/five_clock.py --legacy .working/five-device-report/timing-results.jsonl` to recheck the original private observations offline. To repeat the physical experiment, prepare all five USB lab applications in Protected or Secure with matching approvals and the original chain. Supply the corresponding profile using the schema above.
 
 ```sh
 python3 scripts/hil/five_clock.py .working/clock-new.jsonl --run-profile .working/protected-local.json
 ```
 
-The runner alternates aligned controls with E one second behind D. It sets lab clocks, repeats the three reverse sends, re-aligns at the end and leaves the selected profile unchanged. It expects delivery failures during the offset trials. A reproduced failure is evidence for the diagnostic, never a successful delivery. See the [evidence table](../../docs/hardened/five-device-test-report.md#controlled-clock-comparison).
+The runner alternates aligned controls with E one second behind D. It sets lab clocks, repeats the three reverse sends, re-aligns at the end and leaves the selected profile unchanged. All 15 sends must deliver exactly once, including six with the offset. Both private paths require acknowledgements. Only the offline `--legacy` audit expects the old losses. See the [evidence table](../../docs/hardened/five-device-test-report.md#controlled-clock-comparison).

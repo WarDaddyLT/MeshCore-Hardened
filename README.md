@@ -4,7 +4,7 @@
 
 MeshCore Hardened lets each repeater operator decide which clients and neighbouring repeaters can use their node. Recipients can verify the original author independently of the relay. Normal preserves ordinary MeshCore messaging. Standard builds include Protected and Secure, activated explicitly on each device.
 
-**Before field testing**, match the profile at both endpoints and every relay, synchronize UTC, and use at least one repeater for signed channel messages. A clock lead of one second can prevent delivery. Keep USB access for configuration. See [Alpha limitations](docs/hardened/alpha-backlog.md).
+**Before field testing**, match the profile at both endpoints and every relay, synchronize UTC, and use at least one repeater for signed channel messages. Signed messages can lead each receiver’s clock by up to five seconds. Older builds reject any lead. Use [signed clock recovery](docs/hardened/mode-setup.md#signed-multi-hop-recovery) for a reset repeater. Keep USB access for configuration. See [Alpha limitations](docs/hardened/alpha-backlog.md).
 
 [Firmware catalog](docs/hardened/firmware-catalog.md) · [Get started](#get-started) · [Operating modes](#operating-modes) · [Operator guide](docs/hardened/operator-guide.md) · [Full documentation](docs/readme.md)
 
@@ -88,7 +88,7 @@ Apply and verify local rules on each repeater that should enforce them. The opti
 | Spam is on stock Public, or it carries no verifiable sender key. | Use `filter public on` for stock Public. For category-wide pressure, use `rules traffic category group-text limit 30`. Check `rules drops group-text` and test ordinary messaging you still want to carry. | The repeater filters Public or caps group-text forwarding. Unattributed senders in the same category share its budget. |
 | A bad actor floods with data or raw custom packets. | Check `filter data` and enable it with `filter data on` if appropriate. Check `rules drops` and confirm an unaffected traffic class still forwards. | The inherited filter drops group data, reserved unsigned types, and raw custom traffic without applying a blanket group-text ban. |
 | A client returns with a new key. | Inspect the local grant list. In Secure, verify adjacent relay grants as well. | A new identity inherits no grant. Protected accepts unknown signed relays, so it cannot enforce infrastructure trust. |
-| A signed message disappears. | Compare UTC, local profile, scope, client grants and final relay pins. Check `auth hop clock` over USB. | After the restart hold expires and clocks agree, retry with fresh text. |
+| A signed message disappears. | Compare UTC, local profile, scope, client grants and final relay pins. Check `auth hop clock` over USB. | Use [signed multi-hop or direct recovery](docs/hardened/mode-setup.md#restart-and-clock-recovery) for a reset clock. Retry with fresh text after the restart hold. |
 | An administrator loses a radio or knows an old enrollment password. | Over USB, run `setperm <key> 0` and confirm with `get acl`. Rotate the enrollment password with `password <new-password>` or clear it with `password`. | The old key loses administrator authority. The old password can no longer enroll it again in Normal. |
 | The repeater holds forwarding after a storage problem. | Over USB, run `rules recovery`. If a verified revision is available, run `rules recover <revision>`, review `rules list` and `rules status`, then run `rules resume`. | Forwarding resumes with the reviewed rules once recovery is complete. |
 
@@ -96,7 +96,7 @@ Hardened enforces these decisions on repeaters you manage. Direct RF reception a
 
 ## Messaging compatibility
 
-Normal supports ordinary MeshCore messaging subject to local filters. Protected and Secure support scoped channel text and addressed private text between configured Hardened devices. Private discovery and learned routes use signed replies. A forwarding indication cannot establish recipient delivery. Login and remote CLI text are unavailable through the signed companion path.
+Normal supports ordinary MeshCore messaging subject to local filters. Protected and Secure support scoped channel text and addressed private text between configured Hardened devices. Private discovery and learned routes use signed replies. A forwarding indication cannot establish recipient delivery. An enrolled administrator can request signed login and [clock recovery](docs/hardened/mode-setup.md#signed-multi-hop-recovery). General CLI forwarding remains unavailable over signed hops. The two-relay recovery test ran on a host. Physical end-to-end recovery is still unverified.
 
 Keep existing [F1 profiles](docs/hardened/authenticated-flood.md) separate. Switching requires explicit local configuration. See [installation and rollback](docs/hardened/mode-setup.md#prepare-local-trust).
 

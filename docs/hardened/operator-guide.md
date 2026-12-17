@@ -36,7 +36,7 @@ clock
 rules status
 ```
 
-The `clock` display shows UTC to the minute. Matching displays can hide a one-second difference. Use `time <current-epoch-seconds>` to advance a slow clock. The firmware refuses to move a running clock backwards. Use `advert.zerohop` for one local signed discovery advert when you are ready to announce the repeater. `set repeat off` pauses ordinary forwarding when you need to stop it. [Stock CLI reference](../cli_commands.md)
+The `clock` display shows UTC to the minute. Matching displays can hide a difference greater than the five-second sender lead allowed by current signed messaging. Use `time <current-epoch-seconds>` to advance a slow clock. The firmware refuses to move a running clock backwards. Use `advert.zerohop` for one local signed discovery advert when you are ready to announce the repeater. `set repeat off` pauses ordinary forwarding when you need to stop it. [Stock CLI reference](../cli_commands.md)
 
 ## Set up Bluetooth and USB companions
 
@@ -152,7 +152,11 @@ setperm <admin-client-key> 3
 get acl
 ```
 
-Import the repeater's contact on that companion and use stock repeater login. An already enrolled administrator can use an empty password where the client supports it. Send `rules status` using the repeater's remote command interface and compare the reply with USB. An admin ACL controls management permissions. It is separate from a forwarding allow.
+Import the verified repeater contact on the companion. Choose the procedure for your path.
+
+- **Normal** supports stock repeater login. Send `rules status` through the ordinary remote command interface and compare the reply with USB. An enrolled administrator can use an empty password where supported.
+- **Protected and Secure** accept empty-password signed login for an enrolled administrator and the exact command `clock sync`. Follow [signed multi-hop recovery](mode-setup.md#signed-multi-hop-recovery) for network, scope, trust and return-path setup. Normal can explicitly request the same recovery with `clock sync signed`. A login confirmation establishes the ACL role only. General remote CLI forwarding remains deferred.
+- **If the clock is ahead**, use the [direct fallback](mode-setup.md#direct-fallback-and-usb). The signed exchange cannot move the RTC backwards. Keep USB recovery available.
 
 Configured password enrollment is available in Normal when enrollment is open. To use it, run `password <temporary-password>` on USB and sign in from the intended companion. Run `get acl` to verify enrollment. Use `password` with no argument to clear the password afterward. Protected and Locked block new password enrollment or promotion. An approved admin keeps access. Revoke a key with `setperm <admin-client-key> 0`. Rotate or clear a password that the revoked operator knows. [Administrator access and recovery](hardened-repeater-cli.md#administrator-enrollment)
 

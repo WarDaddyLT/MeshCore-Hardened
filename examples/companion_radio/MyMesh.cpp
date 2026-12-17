@@ -1080,6 +1080,35 @@ void MyMesh::startInterface(BaseSerialInterface &serial) {
 
 void MyMesh::handleCmdFrame(size_t len) {
 #ifdef MESHCORE_HOP
+  // Empty-password login proves pre-existing target ACL membership only.
+  const bool login = len == 33 && cmd_frame[0] == CMD_SEND_LOGIN && _auth.store.hopMode();
+  // Normal mode keeps the stock command and requires an explicit signed request.
+  if (login || (len >= 14 && cmd_frame[0] == CMD_SEND_TXT_MSG &&
+      (cmd_frame[1] == TXT_TYPE_CLI_COMMAND || cmd_frame[1] == TXT_TYPE_CLI_DATA) &&
+      ((len == 30 && !memcmp(cmd_frame + 13, "clock sync signed", 17)) ||
+       (_auth.store.hopMode() && len == 23 && !memcmp(cmd_frame + 13, "clock sync", 10))))) {
+    ContactInfo candidate;
+    mesh::Identity target;
+    unsigned matches = 0;
+    for (int j = 0; j < getTotalContactSlots(); ++j) {
+      if (getContactByIdx(j, candidate) && !memcmp(candidate.id.pub_key, cmd_frame + (login ? 1 : 7), login ? 32 : 6)) {
+        target = candidate.id;
+        ++matches;
+      }
+    }
+    if (matches != 1 || !startRecovery(target, login)) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+    uint8_t sent[10] = {RESP_CODE_SENT, 1};
+    if (login) {
+      clearPendingReqs();
+      memcpy(sent + 2, target.pub_key, 4);
+    }
+    mesh::hop::wire::writeTime(sent + 6, mesh::hop::recovery::Timeout);
+    _serial->writeFrame(sent, sizeof sent);
+    return;
+  }
   // Never silently pass an unsupported messaging request to a stock encoder.
   if (len && (_auth.store.hopMode() || !_auth.store.healthy(self_id))) {
     switch (cmd_frame[0]) {
@@ -2642,6 +2671,7 @@ void MyMesh::checkSerialInterface() {
 void MyMesh::loop() {
   BaseChatMesh::loop();
 #ifdef MESHCORE_HOP
+  _recovery.tick(millis());
   if (_auth.store.hopMode() && !_hop.initialized()) hopReady();
   if (_hop.tx.waiting() && hopReady()) _hop.pump(*_mgr, self_id, futureMillis(0), 3, 4);
 #endif
@@ -2923,6 +2953,11 @@ bool MyMesh::sendAuth(uint32_t stamp, ChannelDetails& channel, const char* text,
 
 bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
 #ifdef MESHCORE_HOP
+  if (p.header == mesh::hop::recovery::Header || p.auth_job == mesh::hop::recovery::Job) {
+    mesh::hop::Scope scope;
+    return recoveryScope(scope) && _recovery.permit(p, scope, self_id, 0,
+                                                    _auth.store.revision(), millis());
+  }
   if (p.header == mesh::hop::status::Header || p.auth_job == mesh::hop::status::Job)
     return hopReady() && _hop.control.permit(p, _hop.scope, self_id, _auth.store.revision(),
                                              getRTCClock()->getCurrentTime());
@@ -3084,6 +3119,7 @@ bool MyMesh::hopReady() {
 }
 
 void MyMesh::onHopFrame(const mesh::Packet& p) {
+  if (p.header == mesh::hop::recovery::Header) return receiveRecovery(p);
   if (!hopReady()) return;
   using namespace mesh::hop;
   if (p.header == status::Header) {
@@ -3170,9 +3206,64 @@ bool MyMesh::toggleHop() {
       _auth.stats.pending) return false;
   const bool enabling = !hopEnabled();
   uint8_t selected = _auth.store.configuredHop();
-  if (enabling && getRTCClock()->getCurrentTime() < 1704067200u) return false;
+  if (enabling && getRTCClock()->getCurrentTime() < mesh::f1::Storage::EarliestUTC) return false;
   _hop.reset();
   if (!_auth.store.setHop(self_id, enabling ? selected : selected + 2, _auth.store.pins())) return false;
   return hopEnabled() == enabling;
+}
+#endif
+
+#ifdef MESHCORE_HOP
+bool MyMesh::recoveryScope(mesh::hop::Scope& scope) {
+  const auto& c = _auth.config();
+  if (!_auth.store.healthy(self_id) || send_unscoped || c.scope[0] != '#') return false;
+  memcpy(scope.network, c.network, 16);
+  mesh::Utils::sha256(scope.region, 16, reinterpret_cast<const uint8_t*>(c.scope), strlen(c.scope));
+  return scope.valid() && !memcmp(scope.region, send_scope.isNull() ? _prefs.default_scope_key : send_scope.key, 16);
+}
+
+bool MyMesh::startRecovery(const mesh::Identity& target, bool login) {
+  mesh::hop::Scope scope;
+  mesh::hop::recovery::Frame f;
+  uint32_t ms = millis();
+  if (!recoveryScope(scope) || getRTCClock()->getCurrentTime() < mesh::f1::Storage::EarliestUTC ||
+      !_recovery.session.begin(f, scope, self_id, target, radio_new_identity().pub_key, ms, login)) return false;
+  if (_recovery.queue(*_mgr, f, scope, self_id, false, 0, _auth.store.revision(), ms, futureMillis(0))) return true;
+  _recovery.session.cancel();
+  return false;
+}
+
+void MyMesh::receiveRecovery(const mesh::Packet& p) {
+  namespace rtc = mesh::hop::recovery;
+  rtc::Frame f;
+  mesh::hop::Scope scope;
+  if (!recoveryScope(scope) || !rtc::valid(p)) return;
+  memcpy(&f, p.payload, sizeof f);
+  uint32_t ms = millis(), now = getRTCClock()->getCurrentTime();
+  if (!self_id.matches(f.admin) || f.request() || !_recovery.session.matches(f, scope, ms) ||
+      (f.hops && _auth.store.hopMode() == 2 &&
+       mesh::hop::Endpoint::pinned(_auth.store, 'R', f.sender) != mesh::hop::Trust::Allowed) ||
+      !_recovery.receive(p, scope, self_id, ms, f)) return;
+  auto* peer = lookupContactByPubKey(f.target, PUB_KEY_SIZE);
+  if (!peer || !peer->id.matches(f.target) || now < mesh::f1::Storage::EarliestUTC) return;
+  if (f.step == rtc::Authorized) {
+    _recovery.session.cancel();
+    uint8_t response[14] = {PUSH_CODE_LOGIN_SUCCESS, 1};
+    memcpy(response + 2, f.target, 6);
+    mesh::hop::wire::writeTime(response + 8, f.utc());
+    response[12] = 3;  // pre-enrolled admin
+    response[13] = 2;  // repeater firmware protocol level
+    _serial->writeFrame(response, sizeof response);
+  } else if (f.step == rtc::Challenge) {
+    if (!_recovery.session.commit(f, scope, ms, now)) return;
+    if (!_recovery.queue(*_mgr, f, scope, self_id, false, 0, _auth.store.revision(), ms, futureMillis(0)))
+      _recovery.session.cancel();
+  } else if (f.step == rtc::Receipt) {
+    _recovery.session.cancel();
+    char text[64];
+    snprintf(text, sizeof text, "OK - clock set UTC %lu", (unsigned long)f.utc());
+    mesh::Packet copy = p;
+    onCommandDataRecv(*peer, &copy, now, text);
+  }
 }
 #endif

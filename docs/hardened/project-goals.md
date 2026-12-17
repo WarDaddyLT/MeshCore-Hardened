@@ -8,7 +8,7 @@ Each repeater decides locally whose traffic it will forward. Recipients independ
 
 The Alpha supports signed channel text through a repeater, [addressed private messages](hop-lab.md#addressed-peer-traffic) and [direct status reports](hop-lab.md#direct-status-exchange). Repeater operators inspect approvals with `rules list client` and `rules list repeater`. The unfiltered view includes shared policy and denies. Existing F1 installations keep their configuration until an explicit switch.
 
-The [receiver](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/HopProof.h) rejects messages issued at or before initialization, in the future or at least 120 seconds ago. It keeps up to 16 accepted digests. A full table can reject legitimate traffic until entries expire. The [persistent restart bound](hop-lab.md#restart-protection-for-signed-group-text) can delay operation after reboot. The [five-device report](five-device-test-report.md#controlled-clock-comparison) demonstrates why UTC must agree at every hop.
+The [receiver](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/src/helpers/HopProof.h) rejects messages issued at or before initialization, more than five seconds ahead of local UTC or at least 120 seconds ago. It keeps up to 16 accepted digests. A full table can reject legitimate traffic until entries expire. The [persistent restart bound](hop-lab.md#restart-protection-for-signed-group-text) can delay operation after reboot. The [five-device report](five-device-test-report.md#controlled-clock-comparison) demonstrates why UTC must agree at every hop.
 
 ## How a message crosses the network
 
@@ -54,7 +54,7 @@ A compromised trusted relay can admit unauthorized clients, drop traffic or misr
 
 ### Remote CLI changes
 
-**[Backlog A01](alpha-backlog.md).** Use local USB during Alpha. The following is the target behaviour for future releases.
+**[Backlog A01](alpha-backlog.md).** The [clock recovery exchange](mode-setup.md#signed-multi-hop-recovery) supports pre-enrolled administrator login and clock correction. Use local USB for other policy changes. The following describes general administration in future releases.
 
 A technician must be able to administer a remote repeater through authorized intermediate repeaters. The relays forward encrypted requests and replies under the same admission, scope, replay and airtime rules as other authenticated traffic. Only the addressed device executes a command. It checks the technician's full identity, current local privileges and request freshness. Grant each technician individual administrative access only where needed.
 
