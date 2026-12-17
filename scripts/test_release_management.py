@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import release_management as release
+from collect_repeater_release import collect
 
 
 REPO = "example/MeshCore-Hardened"
@@ -137,6 +138,42 @@ class InventoryTests(unittest.TestCase):
         for reason in ("Duplicate target", "Unsupported target", "Unclassified filename", "Missing artifact"):
             self.assertIn(reason, str(error.exception))
 
+    def test_collect_only_matching_rak_1w_copies(self):
+        target = "RAK_3401_repeater"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / ("repeater-" + target)
+            source.mkdir()
+            for prefix in (target, "RAK_1W_repeater"):
+                (source / f"{prefix}-{FIRST}-aaaaaaa.uf2").write_bytes(b"fixture")
+            release.refresh_checksums(source)
+            collect([target], root, root / "valid")
+            (source / f"RAK_1W_repeater-{FIRST}-aaaaaaa.uf2").write_bytes(b"changed")
+            release.refresh_checksums(source)
+            with self.assertRaisesRegex(ValueError, "mismatched asset alias"):
+                collect([target], root, root / "invalid")
+
+    def test_rak_1w_downloads_require_identical_canonical_files(self):
+        target = "RAK_3401_repeater"
+        metadata = {"version": FIRST, "commit": SHA, "profile": "repeater", "targets": [target],
+                    "packaging_platforms": {target: "NRF52_PLATFORM"}}
+        assets = {}
+        for ext in (".uf2", ".zip"):
+            for prefix in (target, "RAK_1W_repeater"):
+                assets[f"{prefix}-{FIRST}-aaaaaaa{ext}"] = (len(assets), ext, len(ext))
+        rows = release.firmware_inventory(metadata, assets, "verified")["firmware"]
+        self.assertEqual(len(rows), 4)
+        self.assertEqual({r["build_target"] for r in rows}, {target})
+        self.assertEqual({r["alias_of"] for r in rows if "alias_of" in r},
+                         {name for name in assets if name.startswith(target)})
+        alias = f"RAK_1W_repeater-{FIRST}-aaaaaaa.zip"
+        for changed in ((0, "wrong", 4), (0, ".zip", 7)):
+            with self.assertRaisesRegex(ValueError, "alias differs"):
+                release.firmware_inventory(metadata, {**assets, alias: changed}, "approved")
+        del assets[alias]
+        with self.assertRaisesRegex(ValueError, "Missing artifact"):
+            release.firmware_inventory(metadata, assets, "approved")
+
     def test_draft_requires_review_and_alpha_requires_evidence(self):
         with patch.dict(release.os.environ, GITHUB_ACTOR="maintainer"):
             with self.assertRaisesRegex(ValueError, "Confirm inventory review"):
@@ -160,6 +197,8 @@ class InventoryTests(unittest.TestCase):
             for target in targets:
                 for ext in (".uf2", ".zip"):
                     (path / f"{target}-{FIRST}-aaaaaaa{ext}").write_bytes(ext.encode())
+                    if target == "RAK_3401_repeater":
+                        (path / f"RAK_1W_repeater-{FIRST}-aaaaaaa{ext}").write_bytes(ext.encode())
             release.refresh_checksums(path)
             with (patch.object(release, "firmware_targets", return_value=sorted(targets)),
                   patch.object(release.subprocess, "check_output", return_value="NRF52_PLATFORM\n" * 3)):

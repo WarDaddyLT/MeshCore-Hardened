@@ -17,6 +17,8 @@ The existing MeshCore repeater CLI and SaveMeshcore filter commands are availabl
 
 ## Administrator enrollment
 
+After an RTC reset, an enrolled administrator can use `clock sync` over signed hops in Protected or Secure. In Normal, request `clock sync signed` for the same exchange. Keep the relay in its current policy mode. See [multi-hop and direct recovery](mode-setup.md#restart-and-clock-recovery) for the companion setting, forward-only clock correction and `clkreboot` procedure.
+
 The MeshCore USB web configurator's **Access control** panel uses the same `get acl` and `setperm` commands as the serial console. Use that panel or `setperm <64-hex-public-key> 3` over USB to approve a key directly. An enrolled key can use stock repeater login with an empty password where the client permits it.
 
 *Approved operators can inspect the ACL before and after a change.*

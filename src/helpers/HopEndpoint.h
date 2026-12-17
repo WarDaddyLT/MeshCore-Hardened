@@ -26,7 +26,7 @@ public:
   bool initialized() const { return last != 0; }
 
   bool clockReady(const f1::Storage& store, uint32_t now) const {
-    return now >= 1704067200u && now >= store.restartFloor() && now >= last;
+    return now >= f1::Storage::EarliestUTC && now >= store.restartFloor() && now >= last;
   }
 
   void reset() {

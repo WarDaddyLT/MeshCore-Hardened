@@ -45,7 +45,7 @@ inline bool verify(const Packet& p, const Scope& scope, const Identity& self, ui
     return false;
   memcpy(&report, p.payload, sizeof report);
   if (!self.matches(report.to) || self.matches(report.from) ||
-      !recent(now, wire::readTime(report.issued), Timeout) || Utils::isZeroes(report.nonce, 16) ||
+      !inTimeWindow(now, wire::readTime(report.issued), Timeout) || Utils::isZeroes(report.nonce, 16) ||
       Utils::isZeroes(report.from, PUB_KEY_SIZE)) return false;
   if (report.response) {
     if (!report.mode || report.mode > 2 || !report.decision || report.decision > 2) return false;

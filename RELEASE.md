@@ -9,10 +9,10 @@ Build **suite** from one reviewed commit with **Targets** empty. Verify the full
 ### Alpha acceptance and open work
 
 - **Standard builds.** The shared PlatformIO script includes local trust in standard images. Normal remains selectable and upgrading does not enroll anyone. Verify the full suite on the candidate commit. The [bench report](docs/hardened/five-device-test-report.md) distinguishes configuration coverage from binaries checked locally.
-- **Supported use.** Match profiles end to end, synchronize UTC, and use at least one repeater for signed channel messages. A sender one second ahead of a relay can lose traffic. Include these warnings, the [setup guide](docs/hardened/mode-setup.md) and recovery instructions in every draft.
-- **Alpha evidence.** The owner accepts the wired application bench for functional coverage. No additional RF run is required for this Alpha. Record actual RF, physical OLED controls and other untested targets separately. Owner review of [OLED previews](docs/hardened/_assets/hop-oled.png) is pending.
-- **Deferred work.** [Backlog](docs/hardened/alpha-backlog.md) covers remote CLI forwarding, mixed profiles, independent protocol review and field validation. Avoid claims of independently reviewed security or verified RF performance.
-- **Publication remains on hold.** Verify a full candidate and its checksums, attach representative evidence and limitations, and obtain approval. No previous release or hardware waiver establishes acceptance of these binaries.
+- **Supported use.** Match profiles end to end, synchronize UTC, and use at least one repeater for signed channel messages. Signed messages can lead each receiver’s clock by up to five seconds. Older builds reject any lead. Include these warnings, the [setup guide](docs/hardened/mode-setup.md) and recovery instructions in every draft.
+- **Alpha evidence.** The owner accepts the wired application bench for functional coverage. No additional RF run is required for this Alpha. Record actual RF, physical OLED controls and other untested targets separately. The [OLED previews](docs/hardened/_assets/hop-oled.png) are host renders. Physical controls and panel validation remain open. The [clock recovery evidence](docs/hardened/five-device-test-report.md#signed-multi-hop-clock-recovery--17-december-2026) separates simulated multi-hop recovery from the single-device request check.
+- **Deferred work.** [Backlog](docs/hardened/alpha-backlog.md) covers general remote CLI forwarding beyond signed login and clock recovery, mixed profiles, independent protocol review and field validation. Avoid claims of independently reviewed security or verified RF performance.
+- **Publication requirements.** Verify a full candidate and its checksums, attach representative evidence and limitations, and obtain approval. No previous release or hardware waiver establishes acceptance of these binaries.
 
 ### Local OLED test package
 

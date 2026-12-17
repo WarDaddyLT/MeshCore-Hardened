@@ -7,7 +7,7 @@ import re
 import shutil
 import tempfile
 
-from build_repeaters import CHECKSUMS, sha256, write_checksums
+from build_repeaters import ASSET_ALIASES, CHECKSUMS, sha256, write_checksums
 
 
 def collect(targets, artifacts, destination):
@@ -24,11 +24,13 @@ def collect(targets, artifacts, destination):
             if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", target):
                 raise ValueError(f"Invalid repeater target: {target!r}")
             package = artifacts / f"repeater-{target}"
-            listed = set()
+            alias = ASSET_ALIASES.get(target)
+            prefixes = (target + "-", alias + "-") if alias else (target + "-",)
+            listed = {}
             for line in (package / CHECKSUMS).read_text(encoding="utf-8").splitlines():
                 checksum, separator, name = line.partition("  ")
                 if (not separator or not re.fullmatch(r"[0-9a-f]{64}", checksum)
-                        or not name.startswith(target + "-") or Path(name).name != name
+                        or not name.startswith(prefixes) or Path(name).name != name
                         or name in listed):
                     raise ValueError(f"Invalid checksum entry for {target}: {line!r}")
                 source = package / name
@@ -38,8 +40,15 @@ def collect(targets, artifacts, destination):
                 if output.exists():
                     raise ValueError(f"Duplicate release artifact: {name}")
                 shutil.copyfile(source, output)
-                listed.add(name)
-            if not listed or listed != {p.name for p in package.iterdir()} - {CHECKSUMS}:
+                listed[name] = checksum
+            if alias:
+                originals = {name[len(target):]: digest for name, digest in listed.items()
+                             if name.startswith(target + "-")}
+                copies = {name[len(alias):]: digest for name, digest in listed.items()
+                          if name.startswith(alias + "-")}
+                if originals != copies:
+                    raise ValueError(f"Missing or mismatched asset alias for {target}")
+            if not listed or set(listed) != {p.name for p in package.iterdir()} - {CHECKSUMS}:
                 raise ValueError(f"Artifact inventory does not match the checksums for {target}")
 
         files = list(stage.iterdir())

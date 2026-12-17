@@ -2,7 +2,7 @@
 
 import re
 
-from build_repeaters import STANDARD_ROLE_MARKERS
+from build_repeaters import ASSET_ALIASES, STANDARD_ROLE_MARKERS
 
 CATEGORIES = ("Companion", "Repeater", "Room Server")
 FIRMWARE_INVENTORY = "ASSET_INVENTORY.json"
@@ -53,7 +53,11 @@ def firmware_inventory(metadata, assets, status):
         if platform not in FORMATS:
             raise ValueError(f"Unsupported packaging platform for {target}: {platform}")
         expected[target] = set(FORMATS[platform])
+    # The 1W download names refer to the same compiled RAK3401 repeater.
+    # Require exact source filenames and matching size/hash, including at publication.
     records, issues = [], []
+    matched_aliases = set()
+    aliases = set()
     for name, (_, digest, size) in sorted(assets.items()):
         match = re.fullmatch(
             rf"([A-Za-z0-9_-]+)-{re.escape(version)}-([0-9a-f]{{7,40}})(-merged)?\.(bin|uf2|zip|hex)",
@@ -66,6 +70,9 @@ def firmware_inventory(metadata, assets, status):
         suffix = (variant or "") + "." + extension
         if not commit.startswith(revision):
             issues.append(f"Failed validation (source revision): {name}")
+            continue
+        if target in ASSET_ALIASES.values():
+            aliases.add(name)
             continue
         if target not in expected or suffix not in FORMATS[platforms[target]]:
             issues.append(f"Unsupported target or format: {name}")
@@ -82,6 +89,16 @@ def firmware_inventory(metadata, assets, status):
             "version": version, "source_commit": commit, "size_bytes": size,
             "sha256": digest, "validation_status": status,
         })
+        if target in ASSET_ALIASES:
+            alias = ASSET_ALIASES[target] + name[len(target):]
+            if alias not in assets:
+                issues.append(f"Missing artifact: {alias}")
+            elif tuple(assets[alias][1:]) != (digest, size):
+                issues.append(f"RAK 1W alias differs from {name}: {alias}")
+            else:
+                records.append(dict(records[-1], filename=alias, alias_of=name))
+                matched_aliases.add(alias)
+    issues.extend(f"Unmatched RAK 1W alias: {alias}" for alias in sorted(aliases - matched_aliases))
     issues.extend(f"Missing artifact: {target} ({suffix})"
                   for target, missing in expected.items() for suffix in sorted(missing))
     if issues:

@@ -1,6 +1,7 @@
 #include "Dispatcher.h"
 #ifdef MESHCORE_HOP
 #include <helpers/HopStatus.h>
+#include <helpers/HopClock.h>
 #endif
 #ifdef MESHCORE_AUTH_FLOOD
 #include <helpers/AuthFloodFrame.h>
@@ -177,7 +178,7 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
   pkt->auth_job = 0;
   bool signedFlood = f1::header(pkt->header);
 #ifdef MESHCORE_HOP
-  signedFlood = signedFlood || pkt->header == hop::wire::Header || pkt->header == hop::status::Header;
+  signedFlood = signedFlood || pkt->header == hop::recovery::Header || pkt->header == hop::wire::Header || pkt->header == hop::status::Header;
 #endif
 #endif
 #ifdef MESHCORE_PROTECTED_GATEWAY
@@ -246,6 +247,7 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
     if (pkt->payload_len > sizeof pkt->payload) return false;
     memcpy(pkt->payload,raw+i,pkt->payload_len);
 #ifdef MESHCORE_HOP
+    if (pkt->header == hop::recovery::Header) return hop::recovery::valid(*pkt);
     if (pkt->header == hop::status::Header) return hop::status::valid(*pkt);
     if (pkt->header == hop::wire::Header) return hop::wire::valid(*pkt);
 #endif
@@ -341,7 +343,7 @@ void Dispatcher::checkRecv() {
 
 void Dispatcher::processRecvPacket(Packet* pkt) {
 #ifdef MESHCORE_HOP
-  if (pkt->header == hop::wire::Header || pkt->header == hop::status::Header) {
+  if (pkt->header == hop::recovery::Header || pkt->header == hop::wire::Header || pkt->header == hop::status::Header) {
     if (pkt->received_over_radio) onHopFrame(*pkt);
     _mgr->free(pkt);
     return;
@@ -405,7 +407,7 @@ void Dispatcher::checkSend() {
 #ifdef MESHCORE_AUTH_FLOOD
     bool requiresProof = outbound->auth_job || f1::header(outbound->header);
 #ifdef MESHCORE_HOP
-    requiresProof = requiresProof || outbound->header == hop::wire::Header || outbound->header == hop::status::Header;
+    requiresProof = requiresProof || outbound->header == hop::recovery::Header || outbound->header == hop::wire::Header || outbound->header == hop::status::Header;
 #endif
     if (requiresProof && !permitAuthTransmit(*outbound)) {
       logTxFail(outbound,outbound->getRawLength());

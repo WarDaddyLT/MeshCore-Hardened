@@ -4,6 +4,8 @@ These are configured build targets. Standard builds include optional [F1 signed 
 
 The standard firmware suite covers every PlatformIO target configured for these four roles. Pick the exact board and role. Some hardware variants expose a subset of roles. The [five-board report](five-device-test-report.md) separates physical tests, compilation and configuration coverage.
 
+**RAK WisMesh 1W repeater (RAK3401)** — Download `RAK_1W_repeater-<version>-<revision>.uf2` or the matching `.zip` for serial DFU. These files are byte-identical to the corresponding `RAK_3401_repeater` assets. Build locally with `pio run -e RAK_3401_repeater`.
+
 *Choose the firmware role first, then match the exact board and hardware variant.*
 
 ```mermaid

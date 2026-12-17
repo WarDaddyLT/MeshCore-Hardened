@@ -177,12 +177,16 @@ build_firmware() (
   # build firmware target
   pio run -e "$1"
 
+  local build_target="$1"
   artifact() {
     if [[ ! -s "$build_dir/firmware$1" ]]; then
       printf 'Missing firmware artifact: %s\n' "$build_dir/firmware$1" >&2
       return 1
     fi
     cp "$build_dir/firmware$1" "$FIRMWARE_OUTPUT_DIR/$FIRMWARE_FILENAME$1"
+    if [[ "$build_target" == "RAK_3401_repeater" ]]; then
+      cp "$FIRMWARE_OUTPUT_DIR/$FIRMWARE_FILENAME$1" "$FIRMWARE_OUTPUT_DIR/RAK_1W_repeater-${FIRMWARE_VERSION_STRING}$1"
+    fi
   }
 
   # build merge-bin for esp32 fresh install, copy .bins to out folder (e.g: Heltec_v3_room_server-v1.0.0-SHA.bin)

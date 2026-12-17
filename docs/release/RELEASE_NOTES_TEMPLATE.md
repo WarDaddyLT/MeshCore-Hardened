@@ -28,7 +28,7 @@ $changes
 
 Compare the [security model](https://github.com/$repo/blob/$commit/docs/hardened/project-goals.md) with the validation status below. Check the [operator guide](https://github.com/$repo/blob/$commit/docs/hardened/operator-guide.md) for supported modes and recovery. Preserve the existing identity and data volumes. A successful build alone cannot establish authenticated forwarding or hardware compatibility.
 
-**Alpha operating limits.** Match operating profiles throughout the route and synchronize UTC. A one-second clock lead can prevent delivery. Signed channel messages require a repeater. Use local USB for administration. Mixed-mode support and independent protocol review are [deferred](https://github.com/$repo/blob/$commit/docs/hardened/alpha-backlog.md).
+**Alpha operating limits.** Match operating profiles throughout the route and synchronize UTC. Signed messages can lead each receiver’s clock by up to five seconds. Older builds reject any lead. Signed channel messages require a repeater. Pre-enrolled administrators can use [signed login and clock recovery](https://github.com/$repo/blob/$commit/docs/hardened/mode-setup.md#signed-multi-hop-recovery). Two-relay recovery passed in simulation. Physical multi-hop recovery and mobile app support are unverified. Keep USB access for other administration. Mixed-mode support and independent protocol review are [deferred](https://github.com/$repo/blob/$commit/docs/hardened/alpha-backlog.md).
 
 ## Known issues
 

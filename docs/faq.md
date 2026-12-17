@@ -24,12 +24,12 @@ Verify the full public key. On each relevant repeater, approve the identity in t
 
 ## Can I administer a distant relay?
 
-Signed multihop CLI forwarding is deferred. Plan physical USB access. Administrator privileges, client admission and relay trust are separate. Fresh Hardened repeaters have no default administrator password. See [administrator setup](hardened/operator-guide.md#enroll-and-revoke-administrators).
+An enrolled administrator can use [signed login and clock recovery](hardened/mode-setup.md#signed-multi-hop-recovery) over configured Hardened repeaters. In Protected and Secure, send `clock sync`. In Normal, send `clock sync signed` for the signed exchange. Normal keeps ordinary `clock sync` unchanged. Use USB for other policy changes when signed forwarding is active. Administrator privileges, client admission and relay trust are separate. Fresh Hardened repeaters have no default administrator password. See [administrator setup](hardened/operator-guide.md#enroll-and-revoke-administrators).
 
 ## Why did a message disappear?
 
 1. Match the frequency, bandwidth, spreading factor and coding rate across the route. Check the named scope, network identifier and channel or destination contact.
-2. Check UTC on every node. The [clock comparison](hardened/five-device-test-report.md#controlled-clock-comparison) reproduced losses with a one-second difference. After reboot, inspect `auth hop clock` over USB and wait for the [restart bound](hardened/mode-setup.md#restart-and-clock-recovery).
+2. Check UTC on every node. The [clock comparison](hardened/five-device-test-report.md#controlled-clock-comparison) reproduced losses with a one-second difference on older builds. Updated receivers allow a lead of up to five seconds. After reboot, inspect `auth hop clock` over USB and wait for the [restart bound](hardened/mode-setup.md#restart-and-clock-recovery).
 3. Verify ingress approvals, relay grants, final relay pins, filters and both directions of the route. A missed discovery reply can leave the next send without a learned route.
 
 ## What does the OLED prove?

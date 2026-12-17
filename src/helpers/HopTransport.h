@@ -44,7 +44,7 @@ public:
   bool start(const LocalIdentity& self, const Scope& scope, Mode mode, uint32_t revision,
              uint32_t now, const Group& group, const Handoff* hop) {
     if (busy() || (mode != Mode::Protected && mode != Mode::Secure) || (hop && hop->mode != mode) ||
-        now < group.issued || now - group.issued >= Replay::Lifetime) return false;
+        !inTimeWindow(now, group.issued, Replay::Lifetime)) return false;
     count = encoder.prepare(scope, self, group, hop);
     if (!count) return false;
     requested = mode;
@@ -57,7 +57,7 @@ public:
 
   bool current(const Scope& scope, Mode mode, uint32_t revision, uint32_t now) {
     if (!count || revision != policyRevision || requested != mode || !encoder.inScope(scope) ||
-        now < lastClock || now - stamp >= Replay::Lifetime) {
+        now < lastClock || !inTimeWindow(now, stamp, Replay::Lifetime)) {
       cancel();
       return false;
     }

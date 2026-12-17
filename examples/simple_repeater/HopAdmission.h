@@ -2,9 +2,27 @@
 
 #include "RuleStore.h"
 #include <helpers/HopProof.h>
+#include <helpers/HopClock.h>
 
 namespace hop_admission {
 using namespace mesh::hop;
+
+// A relay checks local admission. Only the addressed repeater uses the
+// administrator ACL. Signatures and duplicate checks still precede any action.
+inline bool clockAllowed(const RuleStore& rules, const recovery::Frame& f,
+                         bool local, bool admin, unsigned floodLimit) {
+  if (!f.sane() || !rules.transitAllowed() || !floodLimit || f.hops > floodLimit ||
+      (rules.mode() != RuleStore::Normal && !rules.strictTransit())) return false;
+  auto client = rules.localTrust(RuleStore::Client, f.admin);
+  if (client == RuleStore::Denied ||
+      rules.localTrust(RuleStore::Repeater, f.target) == RuleStore::Denied) return false;
+  if (local) {
+    if (!f.request() || !admin) return false;
+  } else if (f.hops >= floodLimit || f.hops >= recovery::MaxHops) return false;
+  if (!f.hops && f.request()) return local || client == RuleStore::Allowed;
+  auto trust = rules.localTrust(RuleStore::Repeater, f.sender);
+  return rules.mode() == RuleStore::Protected ? trust != RuleStore::Denied : trust == RuleStore::Allowed;
+}
 
 // Explicit prototype mode, never inferred from a stored F1 setting.
 template<class Policy>

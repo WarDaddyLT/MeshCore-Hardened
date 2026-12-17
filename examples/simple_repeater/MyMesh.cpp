@@ -502,6 +502,7 @@ bool MyMesh::shouldDropByRate(const mesh::Packet* packet, forward_traffic::Budge
 
 bool MyMesh::admitReceivedPacket(const mesh::Packet* packet) {
 #ifdef MESHCORE_HOP
+  if (packet->header == mesh::hop::recovery::Header) return mesh::hop::recovery::valid(*packet);
   if (packet->header == mesh::hop::status::Header)
     return _auth.store.hopMode() && _rules.strictTransit() && mesh::hop::status::valid(*packet);
   if (packet->header == mesh::hop::wire::Header)
@@ -2186,6 +2187,7 @@ void MyMesh::loop() {
 
   mesh::Mesh::loop();
 #ifdef MESHCORE_HOP
+  _recovery.tick(millis());
   if (_auth.store.hopMode() && !_hop.initialized()) hopReady();
   if (_hop.tx.waiting() && hopReady())
     _hop.pump(*_mgr, self_id, futureMillis(0), forward_traffic::ReservedFreePackets,
@@ -2485,6 +2487,11 @@ bool MyMesh::deferAuthTransmit(const mesh::Packet& p) {
 
 bool MyMesh::permitAuthTransmit(const mesh::Packet& p) {
 #ifdef MESHCORE_HOP
+  if (p.header == mesh::hop::recovery::Header || p.auth_job == mesh::hop::recovery::Job) {
+    mesh::hop::Scope scope;
+    return recoveryScope(scope) && _recovery.permit(p, scope, self_id, _rules.revision(),
+                                                    _auth.store.revision(), millis());
+  }
   if (p.header == mesh::hop::status::Header || p.auth_job == mesh::hop::status::Job) {
     return hopReady() && !_rules.trafficPolicy().drops(PAYLOAD_TYPE_CONTROL) &&
            _hop.control.permit(p, _hop.scope, self_id, _rules.revision(), getRTCClock()->getCurrentTime());
@@ -2520,6 +2527,7 @@ bool MyMesh::hopReady() {
 }
 
 void MyMesh::onHopFrame(const mesh::Packet& p) {
+  if (p.header == mesh::hop::recovery::Header) return receiveRecovery(p);
   if (!hopReady()) return;
   if (p.header == mesh::hop::status::Header) {
     auto now = getRTCClock()->getCurrentTime();
@@ -2565,5 +2573,52 @@ void MyMesh::onHopFrame(const mesh::Packet& p) {
   if (hopReady())
     _hop.pump(*_mgr, self_id, futureMillis(getRetransmitDelay(&p)), forward_traffic::ReservedFreePackets,
               forward_traffic::MaxQueuedPerCategory);
+}
+#endif
+
+#ifdef MESHCORE_HOP
+bool MyMesh::recoveryScope(mesh::hop::Scope& scope) {
+  TransportKey key;
+  const auto& c = _auth.config();
+  if (!_auth.store.healthy(self_id) || !_rules.transitAllowed() || _prefs.disable_fwd ||
+      !_prefs.flood_max || c.scope[0] != '#' || !authScope(c.scope, key) ||
+      _rules.trafficPolicy().drops(PAYLOAD_TYPE_CONTROL) ||
+      (_rules.mode() != RuleStore::Normal && !_rules.strictTransit())) return false;
+  memcpy(scope.network, c.network, 16);
+  memcpy(scope.region, key.key, 16);
+  return scope.valid();
+}
+
+void MyMesh::receiveRecovery(const mesh::Packet& p) {
+  namespace rtc = mesh::hop::recovery;
+  mesh::hop::Scope scope;
+  if (!recoveryScope(scope) || !rtc::valid(p) || shouldDropByFilter(&p)) return;
+  rtc::Frame f;
+  memcpy(&f, p.payload, sizeof f);
+  const bool local = self_id.matches(f.destination());
+  auto* entry = local && !acl.needsRecovery() ? acl.getClient(f.admin, PUB_KEY_SIZE) : nullptr;
+  if (!hop_admission::clockAllowed(_rules, f, local, entry && entry->isAdmin(), _prefs.flood_max)) return;
+  uint32_t ms = millis();
+  if (!_recovery.receive(p, scope, self_id, ms, f) || shouldDropByRate(&p, _radio_forward_budget)) return;
+  if (local) {
+    if (f.step == rtc::Login) {
+      f.step = rtc::Authorized;
+      mesh::hop::wire::writeTime(f.data + 18, getRTCClock()->getCurrentTime());
+    } else if (f.step == rtc::Query) {
+      if (!_recovery.session.challenge(f, scope, radio_new_identity().pub_key, ms)) return;
+    } else {
+      uint32_t estimate;
+      if (!_recovery.session.consume(f, scope, ms, estimate) ||
+          estimate < mesh::f1::Storage::EarliestUTC || estimate > UINT32_MAX - 120 ||
+          estimate < getRTCClock()->getCurrentTime()) return;
+      getRTCClock()->setCurrentTime(estimate);
+      uint32_t actual = getRTCClock()->getCurrentTime();
+      if (actual < estimate || actual - estimate > 1) return;
+      f.step = rtc::Receipt;
+      mesh::hop::wire::writeTime(f.data + 18, actual);
+    }
+  }
+  _recovery.queue(*_mgr, f, scope, self_id, !local, _rules.revision(), _auth.store.revision(),
+                  ms, futureMillis(getRetransmitDelay(&p)));
 }
 #endif
