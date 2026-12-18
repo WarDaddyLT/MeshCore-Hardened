@@ -60,3 +60,9 @@ The first two write tests stopped on unexpected traffic. The second identified a
 In Normal the enrolled administrator received a successful reply to a temporary rate change. The policy revision increased by one. USB restored the original rate. Both read-only and read-write roles received policy status and an explicit write refusal. The full USB policy status matched before and after each refused command. The temporary grant was revoked, password enrollment was disabled, and B reported Secure at revision 36. C removed the temporary contact and resumed its signed profile.
 
 These are direct USB transport results on bench builds. They do not establish exact release-image behavior, stock phone or Web Serial behavior, Ethernet access, interrupted ACL updates, last-admin recovery or over-air operation.
+
+## Post-release ACL regression tests
+
+The [native ACL suite](../../test/test_hardened_policy/test_repeater_acl.cpp) links the repeater’s ACL implementation and legacy contacts reader against an in-memory filesystem. It covers legacy migration, last-administrator revocation, full-key re-enrollment, corruption of the newest slot and interrupted removal at eight simulated write boundaries. After an interrupted operation the previous permission can remain active. Always verify revocation with `get acl` after reboot and repeat it if necessary.
+
+The tests also exercise USB argument echo and the Ethernet dispatcher’s status command allowlist. Physical Ethernet and Web Serial testing remain open. The USB echo change applies to builds after Alpha 1.

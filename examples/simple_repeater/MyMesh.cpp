@@ -1870,7 +1870,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
 #endif
   if (ethernet) {
     while (*command == ' ') ++command;
-    if (matchesValue(command, "ver") || matchesValue(command, "board")) {
+    if (savemesh::ethernetStatusOnly(command)) {
       _cli.handleCommand(sender_timestamp, command, reply);
     } else {
       strcpy(reply, "Err - use USB or authenticated mesh CLI");

@@ -9,7 +9,7 @@
 | Protected | `rules mode protected` | `auth hop protected` |
 | Secure | `rules mode locked` | `auth hop secure` |
 
-There is no `rules mode secure` command. Use `auth hop off` before changing the policy. To return to Normal, keep F1 disabled and run `rules mode normal`. Check `auth hop clock` for the restart floor. Remote signed administration is [deferred](alpha-backlog.md). Plan for USB access.
+There is no `rules mode secure` command. Use `auth hop off` before changing the policy. To return to Normal, keep F1 disabled and run `rules mode normal`. Check `auth hop clock` for the restart floor. Signed administrator login and clock correction are available across hops. General signed administration remains [deferred](alpha-backlog.md). Plan for USB access.
 
 The Protected and Locked sections below describe the underlying policy for adverts, enrollment and ordinary transit. Neither advert probation nor administrator access grants signed ingress.
 
@@ -37,6 +37,8 @@ sequenceDiagram
 ```
 
 Normal mode allows the stock remote login to enroll or promote a key through a configured admin password. Use `password <new-password>` to set it or `password` with no argument to clear it. Fresh installs have no admin password configured. Protected, Locked, and a temporary enrollment freeze block password-based enrollment or promotion. Previously enrolled administrators can still authenticate in all modes. Guest login follows its own permissions and freeze checks.
+
+On builds after Alpha 1, the USB console suppresses argument echo for `password` and `set guest.password`. Disable local echo and session recording in your terminal before entering secrets.
 
 Use `get acl` on USB to review installed roles and `setperm <64-hex-public-key> 0` to revoke an entry. An unambiguous byte-aligned prefix also works for revocation. In Normal, rotate or clear the enrollment password if a revoked operator knows it.
 

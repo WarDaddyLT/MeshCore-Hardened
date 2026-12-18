@@ -175,16 +175,7 @@ void loop() {
     if (c != '\n') {
       command[len++] = c;
       command[len] = 0;
-      const char* entered = command;
-      while (*entered == ' ') ++entered;
-      if (strlen(entered) >= 3 && entered[2] == '|') entered += 3;
-      const char* args;
-      const char* secret;
-      bool secret_setting = (savemesh::matchCommand(entered, "neighbours", &args)
-                             && savemesh::matchCommand(args, "channel", &secret))
-                         || (savemesh::matchCommand(entered, "rules", &args)
-                             && savemesh::matchCommand(args, "sync.key", &secret));
-      if (!secret_setting || !*secret) Serial.print(c);
+      if (!savemesh::hideSecretInput(command)) Serial.print(c);
     }
     if (c == '\r') break;
   }

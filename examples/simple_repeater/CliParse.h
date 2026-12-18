@@ -26,6 +26,18 @@ inline bool matchCommand(const char* command, const char* name, const char** arg
   return true;
 }
 
+// Called on each successive prefix of the serial input line.
+inline bool hideSecretInput(const char* line) {
+  while (*line == ' ') ++line;
+  if (strlen(line) >= 3 && line[2] == '|') line += 3;
+  const char* args;
+  const char* value;
+  return (matchCommand(line, "password", &value) ||
+          (matchCommand(line, "set", &args) && matchCommand(args, "guest.password", &value)) ||
+          (matchCommand(line, "neighbours", &args) && matchCommand(args, "channel", &value)) ||
+          (matchCommand(line, "rules", &args) && matchCommand(args, "sync.key", &value))) && *value;
+}
+
 // Strict unsigned decimal: digits only, optionally followed by spaces.
 inline bool parseUnsigned(const char* arg, uint16_t* value) {
   if (*arg < '0' || *arg > '9') return false;
@@ -43,6 +55,11 @@ inline bool parseUnsigned(const char* arg, uint16_t* value) {
 inline bool matchesValue(const char* arg, const char* value) {
   size_t len = strlen(value);
   return strncmp(arg, value, len) == 0 && isSpacesOnly(arg + len);
+}
+
+// eth.status is handled by the Ethernet driver before repeater dispatch.
+inline bool ethernetStatusOnly(const char* command) {
+  return matchesValue(command, "ver") || matchesValue(command, "board");
 }
 
 inline bool isTrailingBlank(char c) {
