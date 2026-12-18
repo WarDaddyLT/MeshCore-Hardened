@@ -48,7 +48,7 @@ Expect `tx=stock`, `rx=stock` and `on=0` before reboot. Reconnect the app and ve
 
 Read `auth status` first. If a hop profile is active or paused, disconnect apps and run `auth hop off stock` in companion USB Rescue and `auth hop off` on each participating relay before reconfiguration. This clears selected pins. Keep the verified directory entries. Reapply the intended pins after selecting a new profile.
 
-On a repeater with an inherited Restricted policy, inspect the existing rules, denies and administrator ACL before replacing that policy. No old F1 binding automatically authorizes a client or relay.
+When upgrading rules snapshots v5 through v7, Open becomes Normal and Restricted stays Restricted. Existing denies remain in force. On a repeater with an inherited Restricted policy, inspect the existing rules, denies and administrator ACL before replacing that policy. No old F1 binding automatically authorizes a client or relay.
 
 ## Prepare local trust
 
@@ -128,6 +128,12 @@ Verify `hop=secure`, healthy storage and a nonzero pin mask. Compare the mask wi
 2. For a route through repeaters, approve each sending client at its ingress repeater. In Secure, pin the last repeater at each receiving client and approve each incoming adjacent relay at each forwarding repeater. For a direct link with no repeaters, bind each client as a client on the other device before activation and use `auth hop pin <client-public-key>` on each side.
 3. In a controlled test, send plain private text with the ordinary companion command. An unknown path triggers signed flooding. A valid recipient reply confirms the message and supplies the path for the next send. The OLED FORWARDED indication alone is insufficient to confirm receipt.
 4. To recover from a broken path, retry with a nonzero attempt and the original timestamp and text. This requests a signed flood. Check for the recipient confirmation and updated contact path. The app must initiate this retry. See [peer traffic and limits](hop-lab.md#addressed-peer-traffic).
+
+### Removing a direct client
+
+On the receiving companion, use USB Rescue to run `auth hop unpin <client-public-key>` and verify the pin mask with `auth status` and `auth list`. In Protected and Secure this removes local permission for zero-hop private text and signed path replies, including after restart. A saved contact or directory binding alone grants no permission. To restore access, explicitly pin the client again.
+
+Repeat on the other companion if revocation should apply in both directions. Unpinning is local. A valid relayed message may still arrive as verified authorship under the receiving profile’s relay policy. To block admission at a repeater, apply the relevant local deny there. Signed channel text still requires a relay.
 
 ## Room server relay
 

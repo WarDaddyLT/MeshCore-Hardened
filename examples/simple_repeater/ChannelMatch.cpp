@@ -43,6 +43,11 @@ bool isPublicChannelKey(const uint8_t* key) {
   return memcmp(key, PUBLIC_CHANNEL_SECRET, CIPHER_KEY_SIZE) == 0;
 }
 
+bool isPrivateNoticeKey(const uint8_t* key) {
+  constexpr uint8_t disabled[CIPHER_KEY_SIZE]{};
+  return key && memcmp(key, disabled, sizeof disabled) != 0 && !isPublicChannelKey(key);
+}
+
 bool isPublicChannelPacket(const mesh::Packet* packet) {
   uint8_t type = packet->getPayloadType();
   if (type != PAYLOAD_TYPE_GRP_TXT && type != PAYLOAD_TYPE_GRP_DATA) return false;

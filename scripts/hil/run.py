@@ -447,12 +447,12 @@ def find_unacknowledged_rule(device, expected_kind, key, revision, expected_scop
     return matches[0]
 
 
-def test(devices, report):
+def with_local_denies(devices, report, verify):
+    """Apply one temporary local rule per repeater and always undo our own changes."""
     actor = devices["ACTOR"].key
     added = {}
+    pinned = {role: devices[role].key for role in REPEATERS}
     try:
-        sample(devices, "ADMIN", "ACTOR", True, report)
-        sample(devices, "ACTOR", "ADMIN", True, report)
         for role in REPEATERS:
             device = devices[role]
             revision = int(pairs(device.cli("rules status"))["rev"])
@@ -475,22 +475,115 @@ def test(devices, report):
             decision = pairs(device.cli(f"rules device client {actor}"))
             if decision.get("trust") != "denied":
                 raise Failure(f"{role} did not apply the ACTOR deny.")
-        sample(devices, "ACTOR", "ADMIN", False, report)
-        sample(devices, "ADMIN", "ACTOR", True, report)
+        verify(added)
     finally:
         for role, rule_id in added.items():
             try:
+                if devices[role].key != pinned[role]:
+                    raise Failure("repeater identity changed")
                 if not devices[role].cli(f"rules delete {rule_id}").startswith("OK"):
                     raise Failure("deletion not acknowledged")
                 decision = pairs(devices[role].cli(f"rules device client {actor}"))
-                if decision.get("trust") == "denied":
-                    raise Failure("deny still active")
+                if decision.get("trust") not in ("unknown", "allowed"):
+                    raise Failure("deny removal unconfirmed")
                 report["cleanup"][role] = "removed"
             except (Failure, OSError, serial.SerialException):
                 report["cleanup"][role] = f"manual cleanup required: rules delete {rule_id}"
         if any(value != "removed" for value in report["cleanup"].values()):
             raise Failure("A temporary deny could not be confirmed removed. See report cleanup.")
+
+
+def test(devices, report):
+    def verify(_):
+        sample(devices, "ACTOR", "ADMIN", False, report)
+        sample(devices, "ADMIN", "ACTOR", True, report)
+
+    sample(devices, "ADMIN", "ACTOR", True, report)
     sample(devices, "ACTOR", "ADMIN", True, report)
+    with_local_denies(devices, report, verify)
+    sample(devices, "ACTOR", "ADMIN", True, report)
+
+
+def run_local_policy(devices, report, config):
+    """Check local authorization and persistence without sending test packets."""
+    actor = devices["ACTOR"].key
+    initial = {}
+    for role in REPEATERS:
+        device = devices[role]
+        mode = pairs(device.cli("rules subnet mode"))
+        if (mode.get("subnet"), mode.get("local"), mode.get("effective")) != ("none", "normal", "normal"):
+            raise Skip(f"{role} must be a standalone repeater in Normal.")
+        if any(device.cli(f"get {field}").lstrip("> ") != "0"
+               for field in ("advert.interval", "flood.advert.interval")):
+            raise Skip(f"{role} must have periodic adverts disabled.")
+        trust = pairs(device.cli(f"rules device client {actor}")).get("trust")
+        if trust not in ("unknown", "allowed"):
+            raise Skip(f"{role} requires a known starting decision without an active deny.")
+        initial[role] = (int(pairs(device.cli("rules status"))["rev"]), trust, device.key)
+
+    def verify(added):
+        for phase in ("committed", "restarted"):
+            if phase == "restarted":
+                run_reboot(devices, report, config)
+            for role in REPEATERS:
+                device = devices[role]
+                revision, _, identity = initial[role]
+                rule = find_unacknowledged_deny(device, actor, revision)
+                decision = pairs(device.cli(f"rules device client {actor}")).get("trust")
+                report["samples"].append({"phase": phase, "role": role, "rule_id": rule,
+                                          "trust": decision, "revision": revision + 1 if rule else revision})
+                if device.key != identity or rule != added[role] or decision != "denied":
+                    raise Failure(f"{role} failed local policy readback at {phase}.")
+
+    with_local_denies(devices, report, verify)
+    for role in REPEATERS:
+        if pairs(devices[role].cli(f"rules device client {actor}")).get("trust") != initial[role][1]:
+            report["cleanup"][role] = "check original local trust"
+            raise Failure(f"{role} did not restore its starting trust decision.")
+
+
+def sample_direct_actor(devices, report, phase):
+    def counters(device):
+        radio = json.loads(device.cli("stats-packets"))
+        return {**{k: int(radio[k]) for k in ("direct_rx", "direct_tx", "flood_rx", "flood_tx")},
+                "identity": int(pairs(device.cli("rules drops"))["identity"]),
+                "attempts": int(pairs(device.cli("rules work advert"))["attempts"]),
+                "invalid": int(pairs(device.cli("rules work"))["invalid-advert"]),
+                "uptime": int(json.loads(device.cli("stats-core"))["uptime_secs"])}
+
+    before = {role: counters(devices[role]) for role in REPEATERS}
+    devices["ACTOR"].request(bytes((SEND_SELF_ADVERT, 0)), 0)
+    time.sleep(8)
+    sample = {"type": "zero-hop advert", "phase": phase, "deltas": {}}
+    report["samples"].append(sample)
+    for role, start in before.items():
+        end = counters(devices[role])
+        delta = {k: end[k] - start[k] for k in start if k != "uptime"}
+        sample["deltas"][role] = delta
+        if end["uptime"] < start["uptime"] or delta != {
+                "direct_rx": 1, "direct_tx": 0, "flood_rx": 0, "flood_tx": 0,
+                "attempts": 1, "invalid": 0, "identity": int(phase == "denied")}:
+            raise Failure(f"{role} lacks isolated direct receive and identity evidence at {phase}.")
+
+
+def run_direct_actor(devices, report, config):
+    # A direct advert never proves forwarding. Use independent private traffic for that check.
+    report["quiet_fixture"] = quiet_fixture(devices, config)
+    for role in REPEATERS:
+        if any(devices[role].cli(f"get {field}").lstrip("> ") != "0"
+               for field in ("advert.interval", "flood.advert.interval")):
+            raise Skip(f"{role} must have periodic adverts disabled.")
+    slot = config["bench_channel_slots"]["ADMIN"]
+    devices["ADMIN"].request(bytes((SET_SCOPE_OVERRIDE, 0)), 0)
+
+    def verify(_):
+        sample_direct_actor(devices, report, "denied")
+        sample_private_mode(devices, slot, "normal", report, read_counters=private_counter_reader(config, report),
+                            sender="ADMIN")
+
+    sample_direct_actor(devices, report, "before")
+    with_local_denies(devices, report, verify)
+    sample_direct_actor(devices, report, "restored")
 
 
 def test_remote_acl(devices, report):
@@ -1006,12 +1099,12 @@ def private_counter_reader(config, report):
     return read
 
 
-def sample_private_mode(devices, slot, mode, report, held_repeater=None, read_counters=None):
+def sample_private_mode(devices, slot, mode, report, held_repeater=None, read_counters=None, sender="ACTOR"):
     read_counters = read_counters or private_group_counters
     before = {role: read_counters(devices[role]) for role in REPEATERS}
     text = f"HIL private {mode} {uuid.uuid4().hex[:8]}".encode("ascii")
     payload = bytes((SEND_CHANNEL_TEXT, 0, slot)) + struct.pack("<I", int(time.time())) + text
-    devices["ACTOR"].request(payload, 0)
+    devices[sender].request(payload, 0)
     time.sleep(8)
     after = {role: read_counters(devices[role]) for role in REPEATERS}
     for role in REPEATERS:
@@ -1020,7 +1113,7 @@ def sample_private_mode(devices, slot, mode, report, held_repeater=None, read_co
                           f"(uptime {before[role]['uptime_s']} s to {after[role]['uptime_s']} s).")
     deltas = {role: {field: (after[role][field] - value) & 0xffffffff
                      for field, value in before[role].items() if field != "uptime_s"} for role in REPEATERS}
-    report["samples"].append({"type": "private group text", "sender": "ACTOR", "mode": mode,
+    report["samples"].append({"type": "private group text", "sender": sender, "mode": mode,
                               "held_repeater": held_repeater, "deltas": deltas})
     for role, counters in deltas.items():
         if role == held_repeater:
@@ -2309,7 +2402,8 @@ def run_scenarios(devices, report, selected, direct_adverts_only=False, private_
             if private_channel_only and name == "filtering":
                 raise Skip("The fixture allows private channels only.")
             if direct_adverts_only and name in FLOOD_ADVERT_SUITES:
-                raise Skip("This suite requires flood adverts. The fixture allows direct adverts only.")
+                raise Skip("This suite requires flood adverts. The fixture allows direct adverts only. "
+                           "Use --suite direct-actor for separate admission and private TX evidence.")
             callback(devices, result)
             result.update(status="PASS", reason=passed)
         except Skip as err:
@@ -2332,7 +2426,7 @@ def main():
     actions.add_argument("--pin", action="store_true", help="Pin verified USB identities in the private config.")
     actions.add_argument("--preflight", action="store_true", help="Check bench prerequisites without transmitting.")
     actions.add_argument("--smoke", action="store_true", help="Run the five-advert deny and cleanup scenario.")
-    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot",
+    actions.add_argument("--suite", choices=(*SCENARIOS, *PREPARED_SCENARIOS, "quiet", "quiet-probe", "reboot", "local-policy", "direct-actor",
                                             "private-modes", "private-onboarding", "private-peer-onboarding",
                                             "storage-usb", "identity", "public-pilot", "admin-return",
                                             "unauthorized-read", "enrollment-policy"))
@@ -2454,6 +2548,21 @@ def main():
                     stage = "USB storage"
                     run_storage_probe(devices, report)
                     report.update(status="PASS", reason="R1 committed and restored a temporary USB rate setting.")
+                elif args.suite == "direct-actor":
+                    if not args.isolated_rf or config.get("direct_adverts_only") is not True:
+                        raise Skip("Direct admission trials require an isolated direct-advert fixture.")
+                    stage = "RF"
+                    report["isolated_rf"] = True
+                    run_direct_actor(devices, report, config)
+                    report.update(status="PASS", reason="Direct identity drop, cleanup and separate private TX verified.")
+                elif args.suite == "local-policy":
+                    if not args.isolated_rf:
+                        raise Skip("Use an isolated fixture because reboot can trigger adverts.")
+                    report["isolated_rf"] = True
+                    report["quiet_fixture"] = quiet_fixture(devices, config)
+                    stage = "USB local policy"
+                    run_local_policy(devices, report, config)
+                    report.update(status="PASS", reason="Both local deny IDs and decisions survived reboot and were removed.")
                 elif args.suite == "reboot":
                     stage = "USB reboot"
                     run_reboot(devices, report, config)

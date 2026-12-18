@@ -212,3 +212,16 @@ python3 scripts/hil/wio_hop_bench.py "$PORT_A" "$PORT_B" "$PORT_C"
 ```
 
 After testing restore each saved application, verify the expected version and identity, and check storage, mode and idle state. See the [laboratory protocol and results](../../docs/hardened/hop-lab.md) for what the timing samples cover.
+
+## Local policy and direct-only fixtures
+
+Use the pinned four-device fixture with disposable lab identities, disabled periodic adverts, two-byte path hashes, recorded image hashes and a verified private scope. Both commands require controlled RF isolation, including during reboot. Check the airtime budget first. Each test starts in Normal, installs temporary local denies for ACTOR, removes only its own rule IDs and records cleanup failures for manual recovery.
+
+```sh
+./scripts/hil/bench.sh run --suite local-policy --isolated-rf --report out/hil/local-policy
+./scripts/hil/bench.sh run --suite direct-actor --isolated-rf --report out/hil/direct-actor
+```
+
+- **local-policy** requires standalone repeaters. Both must report the same effective denial and retain their own rule ID, revision, identity and settings after USB reboot. Each must return to its original trust decision after deletion. The test sends no application messages. Firmware can advertise at boot.
+- **direct-actor** requires a direct-adverts-only fixture where both repeaters hear ACTOR. Each of three ordinary zero-hop adverts must produce one direct reception and a fresh verification on each repeater, without signature failures or retransmissions. Only the middle advert should increment the identity-drop counter. While denied, a separate private ADMIN message must produce forwarding evidence on each repeater. There is no application delivery claim.
+- **actor** still requires forwarded adverts and skips on a direct-only fixture. Keep that result separate. Use the quiet comparison for end-to-end stock delivery on a controlled two-hop path.

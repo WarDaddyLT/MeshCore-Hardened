@@ -16,7 +16,7 @@ from run import CONTACT_INFO, CONTACT_MESSAGE, CONTACT_MESSAGE_V3, Device, Failu
 from run import test_manual_onboarding as run_manual_onboarding, test_remote_acl as run_remote_acl
 from run import test_peer_onboarding as run_peer_onboarding
 from run import confirm_sync_command, test_sync_fresh as run_sync_fresh
-from run import read_pinned_repeater, run_private_modes, run_reboot, sample_private_mode
+from run import run_direct_actor, sample_direct_actor, SEND_SELF_ADVERT, run_local_policy, read_pinned_repeater, run_private_modes, run_reboot, sample_private_mode
 from run import decode_quiet_receipt, quiet_criteria, quiet_fixture, quiet_summary, validate_quiet_baseline, run_scenarios, pairs, test_shared_rule_recovery as run_shared_rule_recovery
 
 from setup_bench import observer_secret
@@ -166,6 +166,110 @@ class PrivateModeSuiteTest(unittest.TestCase):
             with self.assertRaisesRegex(Failure, "expected private group forwarding outcome in protected"):
                 sample_private_mode(devices, 2, "protected", report)
         self.assertEqual(report["samples"][0]["deltas"]["R1"]["flood_rx"], 1)
+
+
+class LocalPolicyTest(unittest.TestCase):
+    class Board:
+        def __init__(self, number):
+            self.key = str(number) * 64
+            self.name = f"R{number}"
+            self.rule = str(number) * 32
+            self.active = False
+            self.rev = 7
+            self.subnet = "none"
+
+        def cli(self, command):
+            if command == "rules subnet mode":
+                return f"subnet={self.subnet} local=normal effective=normal"
+            if command in ("get advert.interval", "get flood.advert.interval"):
+                return "> 0"
+            if command == "rules status":
+                return f"rev={self.rev} capacity=24"
+            if command == "rules device client " + "a" * 64:
+                return "trust=denied" if self.active else "trust=unknown"
+            if command == "rules add deny client " + "a" * 64 + " local":
+                self.active = True
+                self.rev += 1
+                return "OK " + self.rule
+            if command == "rules list 0" and self.active:
+                return f"next=1 {self.rule} deny client {'a' * 64} local"
+            if command in ("rules list 0", "rules list 1"):
+                return "End"
+            if command == "rules delete " + self.rule:
+                self.active = False
+                self.rev += 1
+                return "OK"
+            raise AssertionError(command)
+
+    def setUp(self):
+        self.devices = {"R1": self.Board(1), "R2": self.Board(2), "ACTOR": SimpleNamespace(key="a" * 64)}
+        self.report = {"samples": [], "temporary_rules": {}, "cleanup": {}}
+
+    @patch("run.run_reboot")
+    def test_reads_both_independent_ids_and_cleans_up(self, reboot):
+        run_local_policy(self.devices, self.report, {})
+        reboot.assert_called_once()
+        self.assertEqual([row["rule_id"] for row in self.report["samples"]], ["1"*32, "2"*32]*2)
+        self.assertEqual(self.report["cleanup"], {"R1": "removed", "R2": "removed"})
+
+    @patch("run.run_reboot")
+    def test_readback_failure_still_cleans_up(self, reboot):
+        reboot.side_effect = lambda *_: setattr(self.devices["R2"], "active", False)
+        with self.assertRaisesRegex(Failure, "R2 could not confirm"):
+            run_local_policy(self.devices, self.report, {})
+        self.assertEqual(self.report["cleanup"], {"R1": "removed", "R2": "removed"})
+
+    @patch("run.run_reboot")
+    def test_changed_device_never_gets_cleanup_write(self, reboot):
+        reboot.side_effect = lambda *_: setattr(self.devices["R2"], "key", "c" * 64)
+        with self.assertRaisesRegex(Failure, "could not be confirmed removed"):
+            run_local_policy(self.devices, self.report, {})
+        self.assertTrue(self.devices["R2"].active)
+        self.assertFalse(self.devices["R1"].active)
+
+    def test_subnet_refused_before_any_changes(self):
+        self.devices["R2"].subnet = "lab"
+        with self.assertRaises(Skip):
+            run_local_policy(self.devices, self.report, {})
+        self.assertEqual(self.devices["R1"].rev, 7)
+
+
+    @patch("run.quiet_fixture")
+    @patch("run.sample_private_mode")
+    @patch("run.sample_direct_actor")
+    def test_direct_and_private_controls_are_separate(self, sample, private, fixture):
+        self.devices["ADMIN"] = Mock()
+        config = {"bench_channel_slots": {"ADMIN": 2}}
+        run_direct_actor(self.devices, self.report, config)
+        self.assertEqual([call.args[2] for call in sample.call_args_list], ["before", "denied", "restored"])
+        private.assert_called_once()
+        self.assertEqual(private.call_args.kwargs["sender"], "ADMIN")
+        self.assertEqual(private.call_args.args[1], 2)
+        self.assertEqual(self.report["cleanup"], {"R1": "removed", "R2": "removed"})
+
+
+class DirectActorTest(unittest.TestCase):
+    @patch("run.time.sleep")
+    def test_requires_fresh_verification_and_both_receivers(self, sleep):
+        for changed in ({}, {"direct_rx": 0}, {"flood_tx": 1}, {"identity": 0}, {"attempts": 0},
+                        {"invalid": 1}, {"uptime": 1}):
+            with self.subTest(changed=changed):
+                devices = {role: Mock() for role in ROLES}
+
+                def replies(direct_rx=1, flood_tx=0, identity=1, attempts=1, invalid=0, uptime=20):
+                    return [json.dumps(dict(direct_rx=direct_rx, direct_tx=0, flood_rx=0, flood_tx=flood_tx)),
+                            f"identity={identity}", f"attempts={attempts}", f"invalid-advert={invalid}",
+                            json.dumps(dict(uptime_secs=uptime))]
+
+                start = replies(direct_rx=0, identity=0, attempts=0, uptime=12)
+                devices["R1"].cli.side_effect = start + replies()
+                devices["R2"].cli.side_effect = start + replies(**changed)
+                if changed:
+                    with self.assertRaisesRegex(Failure, "R2 lacks"):
+                        sample_direct_actor(devices, {"samples": []}, "denied")
+                else:
+                    sample_direct_actor(devices, {"samples": []}, "denied")
+                devices["ACTOR"].request.assert_called_once_with(bytes((SEND_SELF_ADVERT, 0)), 0)
 
 
 class RebootSuiteTest(unittest.TestCase):

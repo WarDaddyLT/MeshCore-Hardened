@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "HopAdmission.h"
+#include "ChannelMatch.h"
 #include "../../examples/simple_room_server/HopPins.h"
 #include <helpers/HopEndpoint.h>
 #include <helpers/HopChat.h>
@@ -67,6 +68,65 @@ struct HopTrust : testing::Test {
     return forward(b.rules, mode, scope, b.replay, 101, b.self, group, &first, second);
   }
 };
+
+TEST_F(HopTrust, NoticePolicyAlsoBlocksPersistedPublicKey) {
+  uint8_t channel[16]{};
+  EXPECT_FALSE(isPrivateNoticeKey(channel));
+  ASSERT_TRUE(mesh::Utils::fromHex(channel, sizeof channel, "8b3387e9c5cdea6ac9e5edbaa115cd72"));
+  EXPECT_FALSE(isPrivateNoticeKey(channel));
+  // Simulate older firmware which accepted Public into storage.
+  ASSERT_TRUE(a.rules.setNeighbourChannel(channel));
+  RuleStore restored;
+  restored.begin(&a.fs, a.self);
+  ASSERT_TRUE(restored.forwardingAllowed());
+  ASSERT_TRUE(isPublicChannelKey(restored.neighbourChannel()));
+  EXPECT_FALSE(isPrivateNoticeKey(restored.neighbourChannel()));
+  rng.random(channel, sizeof channel);
+  ASSERT_TRUE(isPrivateNoticeKey(channel));
+  ASSERT_TRUE(restored.setNeighbourChannel(channel));
+  RuleStore changed;
+  changed.begin(&a.fs, a.self);
+  EXPECT_TRUE(isPrivateNoticeKey(changed.neighbourChannel()));
+}
+
+TEST_F(HopTrust, LegacyOpenAndRestrictedPreserveDenyAcrossUpgrade) {
+  ASSERT_EQ("OK ", a.cli("add deny client " + key(b.self)).substr(0, 3));
+  // v5 ends at the rule table. v6 adds traffic limits, v7 the airtime share.
+  constexpr size_t v5 = 12 + 16 + 16 + PRV_KEY_SIZE + PUB_KEY_SIZE + MAX_ADVERT_DATA_SIZE +
+                        1 + 32 + 8 * PUB_KEY_SIZE + 8 * (PUB_KEY_SIZE + 4) + 24 * sizeof(RuleStore::Rule);
+  for (int version : {5, 6, 7}) {
+    for (int mode : {0, 1}) {
+      SCOPED_TRACE(testing::Message() << version << "/" << mode);
+      MockFS fs;
+      const auto prefix = v5 + (version >= 6 ? sizeof(forward_traffic::Policy) : 0) + (version >= 7);
+      auto& record = fs.files["/hardened_rules_a"];
+      for (const auto& file : a.fs.files) {
+        if (file.second.size() > prefix && file.second[9] == 2) record = file.second.substr(0, prefix);
+      }
+      ASSERT_EQ(prefix, record.size());
+      record[3] = version;
+      record[8] = mode;
+      uint8_t digest[32];
+      mesh::Utils::sha256(digest, sizeof digest, reinterpret_cast<const uint8_t*>(record.data()), prefix);
+      record.append(reinterpret_cast<const char*>(digest), sizeof digest);
+      for (int boot = 0; boot < 2; ++boot) {
+        RuleStore upgraded;
+        upgraded.begin(&fs, a.self);
+        ASSERT_TRUE(upgraded.forwardingAllowed());
+        EXPECT_EQ(mode ? RuleStore::LegacyRestricted : RuleStore::Normal, upgraded.mode());
+        EXPECT_EQ(RuleStore::Denied, upgraded.decide(RuleStore::Client, b.self.pub_key));
+        if (!boot) {
+          uint8_t channel[16]{1};
+          ASSERT_TRUE(upgraded.setNeighbourChannel(channel));
+        }
+      }
+      record[8] ^= 1;
+      RuleStore corrupt;
+      corrupt.begin(&fs, a.self);
+      EXPECT_FALSE(corrupt.forwardingAllowed());
+    }
+  }
+}
 
 TEST_F(HopTrust, LocalRoleListsRespectDenyRemovalRebootAndCursor) {
   auto grant = a.cli("add allow repeater " + key(b.self));
@@ -378,6 +438,51 @@ TEST_F(HopWire, PeerOriginRejectsBadRoutesAndUnpinnedZeroHop) {
   ASSERT_TRUE(origin.originatePeer(author, rng, packet, b.self, 2, nullptr, 0));
   EXPECT_FALSE(g.peer.direct());
   ASSERT_TRUE(forward(a.rules, Mode::Secure, scope, a.replay, now, a.self, g, nullptr, first));
+}
+
+TEST_F(HopWire, DirectClientUnpinSurvivesRestartForTextAndReplies) {
+  for (auto mode : {Mode::Protected, Mode::Secure}) {
+    MockFS fs;
+    mesh::f1::Service service;
+    service.begin(&fs, b.self);
+    auto cli = [&](const std::string& command) {
+      char reply[150]{};
+      service.command(command.c_str(), reply, b.self, 'C', "client", false, false, true,
+                      [](const mesh::f1::Member&) { return true; }, [](const char*) { return true; });
+      return std::string(reply);
+    };
+    ASSERT_EQ("OK", cli("net 11111111111111111111111111111111"));
+    ASSERT_EQ("OK", cli("scope #bench"));
+    ASSERT_EQ("OK", cli("bind client " + key(author) + " 22222222222222222222222222222222"));
+    ASSERT_EQ("OK", cli(mode == Mode::Secure ? "hop secure" : "hop protected"));
+    auto client = [&](const uint8_t* k) { return Endpoint::pinned(service.store, 'C', k); };
+    auto relay = [&](const uint8_t* k) { return Endpoint::pinned(service.store, 'R', k); };
+    group.peer.hops = 0;
+    group.length = 20;
+    memcpy(group.peer.destination, b.self.pub_key, PUB_KEY_SIZE);
+    b.self.copyHashTo(group.payload);
+    author.copyHashTo(group.payload + 1);
+    Replay replay{99};
+    auto check = [&](Receipt expected) {
+      for (auto type : {PAYLOAD_TYPE_TXT_MSG, PAYLOAD_TYPE_PATH}) {
+        group.peer.kind = type + 1;
+        ++group.nonce[0];  // Fresh message on each attempt, including after unpin.
+        ASSERT_TRUE(group.sign(scope, author));
+        EXPECT_EQ(expected, receivePeer(scope, mode, replay, 100, b.self, group, nullptr, client, relay));
+      }
+    };
+    check(Receipt::Rejected);
+    ASSERT_EQ("OK", cli("hop pin " + key(author)));
+    check(Receipt::TrustedAuthor);
+    ASSERT_EQ("OK", cli("hop unpin " + key(author)));
+    check(Receipt::Rejected);
+    service.begin(&fs, b.self);
+    ASSERT_TRUE(service.store.healthy(b.self));
+    ASSERT_EQ(mode == Mode::Secure ? 2 : 1, service.store.hopMode());
+    check(Receipt::Rejected);
+    ASSERT_EQ("OK", cli("hop pin " + key(author)));
+    check(Receipt::TrustedAuthor);
+  }
 }
 
 TEST_F(HopWire, EncryptedDirectTextUsesOnlySelectedRelaysAndFullRecipient) {

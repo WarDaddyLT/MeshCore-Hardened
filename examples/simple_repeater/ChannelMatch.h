@@ -14,3 +14,6 @@ bool isPublicChannelPacket(const mesh::Packet* packet);
 
 // True if the 16-byte key is the built-in "Public" channel key.
 bool isPublicChannelKey(const uint8_t* key);
+
+// Apply the same notice policy at provisioning and before each send.
+bool isPrivateNoticeKey(const uint8_t* key);
