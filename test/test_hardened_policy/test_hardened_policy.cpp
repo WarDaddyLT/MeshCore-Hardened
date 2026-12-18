@@ -408,6 +408,61 @@ TEST(HardenedPolicy, ReceiveChecksRejectIncompleteFramesBeforeCryptoWork) {
   EXPECT_TRUE(work.admit(600));
 }
 
+TEST(HardenedPolicy, ReadOnlyRuleCommandsNeverChangePersistentState) {
+  TestRandom rng;
+  mesh::LocalIdentity node(&rng), client(&rng);
+  MockFS fs;
+  RuleStore store;
+  store.begin(&fs, node);
+  char key[PUB_KEY_SIZE * 2 + 1];
+  mesh::Utils::toHex(key, client.pub_key, PUB_KEY_SIZE);
+  auto rule = command(store, node, rng, std::string("add allow client ") + key);
+  ASSERT_EQ("OK ", rule.substr(0, 3));
+  const std::string writes[] = {"mode normal", "mode protected", "mode locked", "rate 1",
+                                "freeze start 2", "delete " + rule.substr(3),
+                                std::string("add deny client ") + key};
+  for (auto mode : {"normal", "protected", "locked"}) {
+    ASSERT_EQ("OK", command(store, node, rng, std::string("mode ") + mode));
+    const auto files = fs.files;
+    const auto revision = store.revision();
+    EXPECT_EQ(0u, command(store, node, rng, "status", false).find("rev="));
+    for (const auto& write : writes) {
+      EXPECT_EQ("Err - write permission required", command(store, node, rng, write, false));
+      EXPECT_EQ(revision, store.revision());
+      EXPECT_EQ(RuleStore::Allowed, store.decide(RuleStore::Client, client.pub_key));
+      EXPECT_TRUE(files == fs.files);
+    }
+  }
+}
+
+TEST(HardenedPolicy, BoundedWorkAndIndependentRecoveryAcrossMillisWrap) {
+  constexpr uint32_t start = UINT32_MAX - 100;
+  receive_work::Budget adverts(250, 4);
+  forward_traffic::Budget packets;
+  forward_traffic::Policy policy{};
+  policy.categories[forward_traffic::GroupText].set(4);
+  forward_traffic::AirtimeBudget group, management;
+  mesh::Packet incomplete;
+  incomplete.header = PAYLOAD_TYPE_ADVERT << PH_TYPE_SHIFT;
+  incomplete.payload_len = 1;
+  for (unsigned i = 0; i < 10000; ++i) {
+    ASSERT_FALSE(receive_work::validFrame(incomplete));
+    ASSERT_EQ(i < 4, adverts.admit(start));
+    ASSERT_EQ(i < 4, packets.admit(PAYLOAD_TYPE_GRP_TXT, policy, 0, start));
+    ASSERT_EQ(i < 2, group.admit(start, 100, 100, 100));
+  }
+  EXPECT_EQ(4u, adverts.attempts);
+  EXPECT_EQ(9996u, adverts.drops);
+  EXPECT_TRUE(packets.admit(PAYLOAD_TYPE_REQ, policy, 0, start));
+  EXPECT_TRUE(management.admit(start, 100, 100, 100));
+  EXPECT_FALSE(adverts.admit(start + 249u));
+  EXPECT_TRUE(adverts.admit(start + 250u));
+  EXPECT_FALSE(group.admit(start + 999u, 100, 100, 100));
+  EXPECT_TRUE(group.admit(start + 1000u, 100, 100, 100));
+  EXPECT_FALSE(packets.admit(PAYLOAD_TYPE_GRP_TXT, policy, 0, start + 59999u));
+  EXPECT_TRUE(packets.admit(PAYLOAD_TYPE_GRP_TXT, policy, 0, start + 60000u));
+}
+
 TEST(ProtectedGateway, IndependentVectorAndDestinationBinding) {
   namespace gw = mesh::protected_gateway;
   class Seed : public mesh::RNG {

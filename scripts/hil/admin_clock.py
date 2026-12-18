@@ -21,19 +21,28 @@ def exchange(client, relay, data):
         raise RuntimeError('client did not select a direct send')
     start = time.monotonic()
     counts = {slot: 0 for slot in nodes}
-    while time.monotonic() - start < 8:
+    expect_path = False
+    while time.monotonic() - start < 12:
         for sender, receiver in ((client, relay), (relay, client)):
             sender.pump()
             if '!ERR' in sender.lines or '!BOOT' in sender.lines:
                 raise RuntimeError('transport failure or reboot')
             while sender.tx:
                 frame = sender.tx.pop(0)
-                if counts[sender.s] or (frame[0] >> 2 & 15) not in (1, 2, 7, 8):
+                kind = frame[0] >> 2 & 15
+                direct = bool(frame[0] & 2)
+                if sender is client and counts[client.s] == 1 and expect_path and direct and kind == 8:
+                    # BaseChatMesh sends one reciprocal PATH three seconds after
+                    # a flooded response. Finish it before starting another command.
+                    expect_path = False
+                elif counts[sender.s] or kind not in (1, 2, 7, 8):
                     raise RuntimeError('unexpected traffic during exchange')
+                elif sender is relay:
+                    expect_path = not direct and kind in (1, 8)
                 counts[sender.s] += 1
                 time.sleep(.28)
                 receiver.send('R ' + frame.hex())
-        if counts[relay.s]:
+        if counts[relay.s] and not expect_path:
             time.sleep(.4)
             break
         time.sleep(.02)
@@ -42,8 +51,8 @@ def exchange(client, relay, data):
         if (after[sender.s]['tx'] - before[sender.s]['tx'] != counts[sender.s] or
                 after[receiver.s]['rx'] - before[receiver.s]['rx'] != counts[sender.s]):
             raise RuntimeError('driver counters disagree with direct transport')
-    if counts[client.s] != 1:
-        raise RuntimeError('missing client request')
+    if expect_path or counts[client.s] not in (1, 2):
+        raise RuntimeError('missing client request or reciprocal path')
     return dict(before=before, after=after, tx=counts)
 
 

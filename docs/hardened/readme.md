@@ -19,5 +19,6 @@ Start with [setup by mode](mode-setup.md). Select a matching profile across the 
 - [Trust model](project-goals.md) and [differences from stock](meshcore-differences.md)
 - [Encoding, replay protection and payload budgets](hop-lab.md)
 - [Five-board results, clock comparison and build coverage](five-device-test-report.md)
+- [Alpha 1 repeater image checks and standalone USB policy tests](alpha-1-evidence.md)
 - [Optional isolated RF validation](physical-test-matrix.md)
 - [Release process](../release/README.md) and [source provenance](source-baseline.md)

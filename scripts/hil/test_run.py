@@ -35,6 +35,51 @@ class ObserverSettingsTest(unittest.TestCase):
                 observer_secret(path)
 
 
+class DirectExchangeTest(unittest.TestCase):
+    def exchange(self, reply, followup=None):
+        import admin_clock
+        client, relay = Mock(s="C", tx=[], lines=[]), Mock(s="B", tx=[], lines=[])
+        client.app, relay.app = [], []
+        now = [0.0]
+
+        def send(*args):
+            client.tx.append(bytes([7 << 2 | 2]))
+            return bytes([6, 0])
+
+        def tick(seconds):
+            now[0] += seconds
+
+        def respond(*args):
+            if relay.send.call_count == 1:
+                relay.tx.append(bytes([reply]))
+
+        def delayed(*args):
+            if followup is not None and client.send.called and now[0] >= 3 and relay.send.call_count == 1:
+                client.tx.append(bytes([followup]))
+
+        relay.send.side_effect = respond
+        client.pump.side_effect = delayed
+        count = 1 if followup is None else 2
+        before = {s: {"tx": 0, "rx": 0} for s in ("C", "B")}
+        after = {"C": {"tx": count, "rx": 1}, "B": {"tx": 1, "rx": count}}
+        with patch.object(admin_clock, "request", side_effect=send), \
+                patch.object(admin_clock, "radio_counters", side_effect=[before, after]), \
+                patch.object(admin_clock.time, "sleep", side_effect=tick), \
+                patch.object(admin_clock.time, "monotonic", side_effect=lambda: now[0]):
+            return admin_clock.exchange(client, relay, bytes([26]))
+
+    def test_direct_reply_finishes_without_extra_frame(self):
+        self.assertEqual(self.exchange(1 << 2 | 2)["tx"], {"C": 1, "B": 1})
+
+    def test_flood_reply_waits_for_one_direct_path(self):
+        self.assertEqual(self.exchange(1 << 2 | 1, 8 << 2 | 2)["tx"], {"C": 2, "B": 1})
+
+    def test_missing_or_unexpected_reciprocal_path_fails(self):
+        for frame in (None, 8 << 2 | 1, 2 << 2 | 2):
+            with self.assertRaises(RuntimeError):
+                self.exchange(1 << 2 | 1, frame)
+
+
 class AdvertPolicyTest(unittest.TestCase):
     def test_direct_only_fixture_skips_flood_advert_suite_before_running(self):
         report = {"cases": [], "samples": [], "temporary_rules": {}, "cleanup": {}}
@@ -53,6 +98,14 @@ class AdvertPolicyTest(unittest.TestCase):
 
 
 class SerialDisconnectTest(unittest.TestCase):
+    @patch("run.time.monotonic", side_effect=[0, 0, 5])
+    def test_slow_rule_commit_waits_for_reply_without_retrying_write(self, clock):
+        device = SimpleNamespace(name="R1", usb=Mock())
+        device.usb.readline.side_effect = [b"", b"  -> OK\r\n"]
+        self.assertEqual(Device.cli(device, "rules delete " + "1" * 32), "OK")
+        device.usb.write.assert_called_once()
+
+
     def test_cli_normalizes_posix_input_flush_failure(self):
         try:
             import termios
@@ -650,6 +703,24 @@ class RemoteAclTest(unittest.TestCase):
 
 
 class ReportTest(unittest.TestCase):
+    def test_missing_fixture_reports_each_case_and_never_opens_usb(self):
+        import run
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "missing"
+            args = ["run.py", "--all", "--config", str(path / "missing.json"), "--report", str(path)]
+            with patch("sys.argv", args), patch("run.Device") as device:
+                self.assertEqual(run.main(), 2)
+                device.assert_not_called()
+            report = json.loads(path.with_suffix(".json").read_text())
+            cases = report["cases"]
+            self.assertEqual(len(cases), len(run.SCENARIOS) + len(run.REMAINING))
+            names = {case["name"] for case in cases}
+            self.assertTrue({"actor", "local-policy", "direct-actor", "quiet", "notice-private"} <= names)
+            self.assertFalse({"sync", "shared"} & names)
+            self.assertTrue(all(case["status"] == "SKIP" and case["reason"] for case in cases))
+            self.assertEqual(int(ET.parse(path.with_suffix(".xml")).getroot().get("skipped")), len(cases))
+
+
     def test_keeps_individual_pass_fail_and_skip_results(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bench"
