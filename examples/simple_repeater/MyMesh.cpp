@@ -1078,7 +1078,7 @@ static bool isShare(const mesh::Packet *packet) {
 bool MyMesh::neighbourChannelUsable() const {
   static_assert(RuleStore::ChannelKeySize == CIPHER_KEY_SIZE, "Check notice channel key size");
   const uint8_t* key = _rules.neighbourChannel();
-  return !mesh::Utils::isZeroes(key, RuleStore::ChannelKeySize) && !isPublicChannelKey(key);
+  return isPrivateNoticeKey(key);
 }
 
 void MyMesh::noteDirectNeighbour(const mesh::Identity& id, bool repeater) {
@@ -1171,7 +1171,7 @@ void MyMesh::handleNeighbourCommand(const char* command, char* reply, bool usb) 
   uint8_t key[RuleStore::ChannelKeySize]{};
   if (!matchesValue(arg, "off")) {
     if (!savemesh::isHex(arg, 2 * sizeof(key)) || !mesh::Utils::fromHex(key, sizeof(key), arg)
-        || mesh::Utils::isZeroes(key, sizeof(key)) || isPublicChannelKey(key)) {
+        || !isPrivateNoticeKey(key)) {
       strcpy(reply, "Err - expected a 16-byte private channel key");
       return;
     }
