@@ -226,7 +226,9 @@ class Device:
         except INPUT_FLUSH_ERRORS as error:
             raise serial.SerialException(f"{self.name} USB input became unavailable.") from error
         self.usb.write((command + "\r").encode("ascii"))
-        end = time.monotonic() + 3
+        # A local rule commit can outlast the normal read timeout on flash.
+        timeout = 12 if command.startswith(("rules add ", "rules delete ")) else 3
+        end = time.monotonic() + timeout
         while time.monotonic() < end:
             line = self.usb.readline().decode("ascii", errors="replace").strip()
             if line.startswith("->"):
@@ -461,7 +463,7 @@ def with_local_denies(devices, report, verify):
                 reply = device.cli(f"rules add deny client {actor} local")
                 rule = RULE.fullmatch(reply)
                 rule_id = rule[1] if rule else find_unacknowledged_deny(device, actor, revision)
-            except (Failure, OSError, serial.SerialException):
+            except (Failure, KeyError, ValueError, OSError, serial.SerialException):
                 try:
                     rule_id = find_unacknowledged_deny(device, actor, revision)
                 except (Failure, KeyError, ValueError, OSError, serial.SerialException):
@@ -1874,7 +1876,7 @@ def write_report(path, report):
     ET.ElementTree(suite).write(path.with_suffix(".xml"), encoding="utf-8", xml_declaration=True)
     rows = ["# MeshCore four-device bench", "", f"**{report['status']}** — {report['reason']}",
             "", f"Run: {report['run_id']}", f"Started: {report['started']}", "",
-            f"Observed RF trials: {len(report['samples'])}"]
+            f"Recorded samples: {len(report['samples'])}"]
     rows.extend(f"- {role}: {device['board']} ({device['version']})"
                 for role, device in report["devices"].items())
     if "quiet" in report:
@@ -1894,19 +1896,40 @@ SCENARIOS = {
     "acl": (test_remote_acl, "ADMIN commands and read-only client denial verified over stock MeshCore."),
     "filtering": (test_filtering, "Public filter forwarding, drops, unaffected adverts, and cleanup verified."),
     "security": (test_modes, "Protected and Locked admission, legitimate forwarding, and cleanup verified."),
-    "sync": (test_sync, "Signed subnet propagation, peer confirmation, and Normal restore verified."),
-    "shared": (test_shared_rule_recovery, "Signed shared rule, outage retention, and deletion convergence verified."),
 }
 
+# Historical subnet scenarios require an explicitly prepared policy fixture.
 PREPARED_SCENARIOS = {
+    "sync": (test_sync, "Signed subnet propagation, peer confirmation, and Normal restore verified."),
+    "shared": (test_shared_rule_recovery, "Signed shared rule, outage retention, and deletion convergence verified."),
     "sync-fresh": (test_sync_fresh, "Direct peer authentication, signed subnet propagation, and Normal restore verified."),
     "onboarding-manual": (test_manual_onboarding, "Manual policy review, commit, and forwarding verified."),
     "onboarding-peer": (test_peer_onboarding, "Peer snapshot staging, policy activation, and forwarding verified."),
 }
 
-REMAINING = ("remaining ACL cases", "complete filter regression", "physical partition",
-             "manual and peer onboarding (separate setup)",
-             "stock Android and room identity", "signed neighbour notices", "baseline comparison")
+# Every separately prepared or external case gets an explicit disposition even
+# if preflight exits before the first serial port opens.
+REMAINING = {
+    "direct-actor": "Run separately with direct-only adverts and a private channel.",
+    "local-policy": "Requires standalone repeaters and explicit reboot testing.",
+    "reboot": "Requires disabled periodic adverts and permission to restart.",
+    "storage-usb": "Requires the USB storage diagnostic.",
+    "private-modes": "Requires the private channel and mode transitions.",
+    "admin-return": "Requires reserved companion inboxes and ACL setup.",
+    "unauthorized-read": "Requires a disposable unapproved client.",
+    "enrollment-policy": "Requires temporary password and ACL provisioning.",
+    "quiet-probe": "Requires a controlled two-hop path.",
+    "quiet": "Requires matched baseline and candidate runs.",
+    "replacement-key": "Requires an independently provisioned replacement identity.",
+    "partition-recovery": "Requires a controlled link interruption and recovery.",
+    "stock-android": "Requires a stock app and phone.",
+    "room-identity": "Requires a separately prepared room fixture.",
+    "notice-public-new": "Requires a notice-enabled image and a Public provisioning check.",
+    "notice-public-restored": "Requires a previously saved Public configuration.",
+    "notice-private": "Requires private notice receipt in the stock app.",
+    "load-comparison": "Run bounded load cases only on a disconnected transport.",
+    "image-rollback": "Use the separately authorized board rollback tools.",
+}
 
 
 FLOOD_ADVERT_SUITES = {"actor", "filtering", "security", "shared", "onboarding-manual", "onboarding-peer"}
@@ -2665,7 +2688,7 @@ def main():
                         if args.all:
                             report["unrun"] = list(REMAINING)
                             report["cases"].extend(
-                                {"name": name, "status": "SKIP", "reason": "Release coverage still pending."}
+                                {"name": name, "status": "SKIP", "reason": REMAINING[name]}
                                 for name in report["unrun"]
                             )
                         reason = f"{len(covered)} live scenario(s) recorded. See individual results."
