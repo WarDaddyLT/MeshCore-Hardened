@@ -60,3 +60,23 @@ The first two write tests stopped on unexpected traffic. The second identified a
 In Normal the enrolled administrator received a successful reply to a temporary rate change. The policy revision increased by one. USB restored the original rate. Both read-only and read-write roles received policy status and an explicit write refusal. The full USB policy status matched before and after each refused command. The temporary grant was revoked, password enrollment was disabled, and B reported Secure at revision 36. C removed the temporary contact and resumed its signed profile.
 
 These are direct USB transport results on bench builds. They do not establish exact release-image behavior, stock phone or Web Serial behavior, Ethernet access, interrupted ACL updates, last-admin recovery or over-air operation.
+
+## Post-release ACL regression tests
+
+The [native ACL suite](../../test/test_hardened_policy/test_repeater_acl.cpp) links the repeater’s ACL implementation and legacy contacts reader against an in-memory filesystem. It covers legacy migration, last-administrator revocation, full-key re-enrollment, corruption of the newest slot and interrupted removal at eight simulated write boundaries. After an interrupted operation the previous permission can remain active. Always verify revocation with `get acl` after reboot and repeat it if necessary.
+
+The tests also exercise USB argument echo and the Ethernet dispatcher’s status command allowlist. Physical Ethernet and Web Serial testing remain open. The USB echo change applies to builds after Alpha 1.
+
+## Additional RF-disabled checks · 18 December 2026
+
+These runs used the previously installed laboratory applications and a USB radio test double. The designated bench identities were checked before the trials. No radio frame contents or credentials are included.
+
+| Test | Setup and pass condition | Result |
+| --- | --- | --- |
+| Local administrator persistence | B in Secure grants C administrator access over USB. After reboot the pinned key must remain listed. Remove it, restart again and require absence. | Passed both reboots. B remained in Secure at policy revision 40. |
+| Public notice provisioning | A in Normal starts with notices off. Reject the built-in Public key and verify the channel stays off. Feed a verified direct advert from an allowed companion. | Passed. One verification, zero observed entries, zero pending notices and zero transmissions during the eight-second observation. |
+| Private notice | A configures the disposable private channel. C must receive a notice in its matching companion channel slot with the expected fingerprint. | Passed. One verified advert, one observation, one driver transmission and one matching receipt. A disabled notices again and resumed Secure at revision 18. C resumed signed operation. |
+| Direct-only admission | D sends one ordinary zero-hop advert before, during and after a temporary deny at A and B. Each repeater must verify each advert and drop the identity only during the deny. | Passed. Both repeaters recorded identity-drop deltas of 0, 1 and 0, no invalid signatures and no advert retransmissions. |
+| Independent forwarding control | While D is denied, C sends one private group message to both Normal repeaters. Check each driver independently. | Passed. Each recorded one receive and one transmission. No final-recipient claim. Temporary denies were removed and both repeaters returned to Secure. |
+
+The companion used stock binary commands on a lab build. Android receipt, a previously stored Public configuration on physical hardware, actual RF airtime and exact release-image behavior remain open. The persisted Public case has native coverage only.
