@@ -1,5 +1,7 @@
 # MeshCore Hardened Alpha
 
+[FAQ](../faq.md) · [Field instructions](how-to.md) · [Add a client](how-to.md#add-a-client) · [Set up a handheld](how-to.md#set-up-my-client)
+
 Start with [setup by mode](mode-setup.md). Select a matching profile across the route, synchronize UTC and provide at least one relay for signed channel text. Review the [Alpha limitations](alpha-backlog.md) before deployment.
 
 ## Install and operate

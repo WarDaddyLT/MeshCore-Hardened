@@ -1,5 +1,7 @@
 # MeshCore Hardened documentation
 
+[FAQ](faq.md) · [Field instructions](hardened/how-to.md) · [Add a client](hardened/how-to.md#add-a-client) · [Set up a handheld](hardened/how-to.md#set-up-my-client)
+
 [Configure repeaters and clients by mode](hardened/mode-setup.md) · Setup, verification and rollback
 
 Start with the [local trust model](hardened/project-goals.md), [firmware catalog](hardened/firmware-catalog.md) and [operator guide](hardened/operator-guide.md). Review the [Alpha limitations](hardened/alpha-backlog.md) and [five-device evidence](hardened/five-device-test-report.md) before field testing.
@@ -8,12 +10,22 @@ Start with the [local trust model](hardened/project-goals.md), [firmware catalog
 
 The following references describe the underlying MeshCore protocols and tools. Signed profiles have additional restrictions. Use the mode guide for Hardened configuration.
 
+## Firmware and network operation
+
+| Task | Guide |
+| --- | --- |
+| Install or upgrade firmware | [Find the correct image](hardened/firmware-catalog.md), [check its format](release/ASSET_CONVENTIONS.md) and verify its SHA-256 against the release checksums. |
+| Compare firmware features | [MeshCore, SaveMeshcore and Hardened](hardened/meshcore-differences.md) |
+| Change forwarding limits | [Filters and airtime](hardened/operator-guide.md#filter-packets-and-manage-airtime) |
+| Investigate a problem | [Common incidents](hardened/operator-guide.md#respond-to-common-incidents) and [clock recovery](hardened/mode-setup.md#restart-and-clock-recovery) |
+| Build a specific target | [On-demand and nightly builds](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) |
+
 ## MeshCore operation and documentation
 
 | Document | What it covers |
 | --- | --- |
 | [Baseline MeshCore CLI](cli_commands.md) | Shared commands for repeaters, room servers, and sensors, with links to Hardened overrides. |
-| [MeshCore FAQ](faq.md) | Alpha setup, compatible profiles, local trust, clock errors and delivery evidence. |
+| [MeshCore FAQ](faq.md) | Choosing a mode, outages, Public messages, device discovery, trust and troubleshooting. |
 | [Radio presets](radio_presets.md) | Upstream app preset format and the relationship between presets and configured bench parameters. |
 | [nRF52 power management](nrf52_power_management.md) | Board-specific low-voltage protection, wake sources, and shutdown diagnostics. |
 | [Build the docs locally](docs.md) | MkDocs setup, local preview, and strict link validation. |
