@@ -1,5 +1,7 @@
 # Configure repeaters and clients by operating mode
 
+[First setup](start-here.md) · [Terms explained](start-here.md#terms-you-may-see-during-setup) · [Hardware evidence](alpha-1-evidence.md)
+
 Choose one profile across the entire route. Configure repeaters over USB and companions through USB Rescue. The Wio OLED can pause or resume a provisioned client profile. It cannot change a repeater.
 
 | Profile | Repeater | Client |

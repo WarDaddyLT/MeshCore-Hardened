@@ -1,5 +1,47 @@
 # MeshCore Hardened Alpha FAQ
 
+[First setup](hardened/start-here.md) · [Terms explained](hardened/start-here.md#terms-you-may-see-during-setup) · [Hardware evidence](hardened/alpha-1-evidence.md)
+
+[Image selection](#which-image-do-i-install) · [Outages](#what-happens-if-the-internet-or-power-goes-out) · [Trust](#does-every-repeater-need-a-list-of-every-user) · [Troubleshooting](#why-did-a-message-disappear)
+
+## Does installing Hardened automatically restrict my radio?
+
+No. Signed messaging is opt-in. A new installation starts in **Normal**. An upgrade can retain an existing profile and filters. Check your settings before changing modes. On a configured Wio Tracker L1 Pro OLED, move one page right from Home to [HARDENED](hardened/how-to.md#turn-hardened-on-or-off-on-a-wio) to check the local setting.
+
+## What happens if the internet or power goes out?
+
+The radio mesh can operate without internet access or a central membership server. Each powered repeater uses its own saved rules. If a repeater loses power, messages need another working route. If no route remains, groups can lose contact until a link returns.
+
+After power returns, a repeater that lost its clock may need [clock recovery](hardened/mode-setup.md#restart-and-clock-recovery) before signed chat works again. Even with correct time, a brief restart hold can apply. Test with a fresh message in both directions.
+
+## Do newly switched-on radios form a separate open network?
+
+No automatic split or fallback occurs. Radios using ordinary MeshCore can still communicate directly or through compatible Normal repeaters if their radio settings, channel, range and local filters permit it. That ordinary traffic can coexist with signed traffic in the same area.
+
+A new client without approval cannot send signed channel messages through a Protected or Secure repeater as a direct client. An operator must [approve its public key](hardened/how-to.md#add-a-client) at each repeater it might use to enter the network. A power outage does not open enrollment.
+
+## Could I miss an important Public message?
+
+**Yes.** A handheld in Protected or Secure ignores ordinary unsigned channel text, even if it can hear the sender. The firmware cannot tell that a message is urgent. A radio in Normal also cannot read signed channel traffic as ordinary chat.
+
+If your community uses ordinary Public for notices, keep a compatible radio in Normal with Public available and check that the route carries it. To monitor both kinds of traffic at once, use a second radio. Switching one handheld between modes can leave gaps. Agree on a fallback channel and test it before an outage.
+
+## I can see a device. Is it allowed to send through my repeater?
+
+Visibility alone grants no permission. An **advert** announces a device’s identity. A **neighbours request** asks a repeater which other repeaters it has heard. Entries can outlast the radio link. Neither list confirms that a client is approved or that messages can reach a destination.
+
+Check the full public key against the [local trust rules](hardened/how-to.md#add-a-client). On a configured Wio, [Check access](hardened/mode-setup.md#wio-oled-controls) can request a signed report from a pinned repeater. No reply leaves the result unknown.
+
+## Does every repeater need a list of every user?
+
+No. Consider a message from Alice through R1 and R2 to Ben in **Secure**. R1 approves Alice as a local client. R2 approves R1 as the previous relay. Ben pins R2 and can verify Alice’s signature without R2 having to enroll Alice. For replies, R2 must approve Ben, R1 must approve R2 and Alice must pin R1.
+
+If Alice moves and starts sending directly through R2, R2 now needs to approve her too. This is why operators should prepare alternate routes before a disruption. In **Protected**, the first repeater still checks clients, but receiving repeaters accept valid signed relay handoffs without individual approval unless denied.
+
+## Does a valid signature mean I should trust the message?
+
+A valid signature ties the signed content to a public key. It cannot establish that the person behind the key is honest or that the information is accurate. Verify important identities independently. In Protected, a sender can claim the relay role without individual relay approval. Choose Secure if you need to restrict forwarding to known repeaters.
+
 ## Which image do I install?
 
 Choose the exact device, revision, display and role in the [firmware catalog](hardened/firmware-catalog.md). BLE and USB companions connect to different hosts. A repeater forwards eligible traffic. A standalone room server hosts a room and can optionally relay signed messages. A catalog entry confirms a build target. Consult the [test report](hardened/five-device-test-report.md) for measured coverage.
@@ -24,7 +66,7 @@ Verify the full public key. On each relevant repeater, approve the identity in t
 
 ## Can I administer a distant relay?
 
-An enrolled administrator can use [signed login and clock recovery](hardened/mode-setup.md#signed-multi-hop-recovery) over configured Hardened repeaters. In Protected and Secure, send `clock sync`. In Normal, send `clock sync signed` for the signed exchange. Normal keeps ordinary `clock sync` unchanged. Use USB for other policy changes when signed forwarding is active. Administrator privileges, client admission and relay trust are separate. Fresh Hardened repeaters have no default administrator password. See [administrator setup](hardened/operator-guide.md#enroll-and-revoke-administrators).
+An enrolled administrator can use [signed login and clock recovery](hardened/mode-setup.md#signed-multi-hop-recovery) over configured Hardened repeaters. In Protected and Secure, send `clock sync`. In Normal, send `clock sync signed` for the signed exchange. Normal keeps ordinary `clock sync` unchanged. Alpha 1 cannot carry general CLI commands over signed hops. Administrator privileges, client admission and relay trust are separate. Fresh Hardened repeaters have no default administrator password. See [administrator setup](hardened/operator-guide.md#enroll-and-revoke-administrators).
 
 ## Why did a message disappear?
 

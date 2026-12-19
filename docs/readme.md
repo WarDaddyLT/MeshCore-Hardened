@@ -1,19 +1,35 @@
 # MeshCore Hardened documentation
 
-[Configure repeaters and clients by mode](hardened/mode-setup.md) · Setup, verification and rollback
+**New to MeshCore Hardened?** [Choose a radio and send your first message](hardened/start-here.md). If you need ordinary Public notices, start in Normal. Read the [outage FAQ](faq.md#could-i-miss-an-important-public-message) before switching.
 
-Start with the [local trust model](hardened/project-goals.md), [firmware catalog](hardened/firmware-catalog.md) and [operator guide](hardened/operator-guide.md). Review the [Alpha limitations](hardened/alpha-backlog.md) and [five-device evidence](hardened/five-device-test-report.md) before field testing.
+**Community Alpha.** [Check the evidence for your board](hardened/alpha-1-evidence.md). Radio reliability and independent security review remain open.
 
-[All Hardened guides](hardened/readme.md) · [Release process](release/README.md) · [Wio OLED preview](hardened/mode-setup.md#wio-oled-controls)
+| I want to… | Start here |
+| --- | --- |
+| Choose between Normal, Protected and Secure | [Mode comparison](faq.md#which-mode-do-i-need) and [terms explained](hardened/start-here.md#terms-you-may-see-during-setup) |
+| Join an existing group | [Handheld setup](hardened/how-to.md#set-up-my-client) and [Wio OLED controls](hardened/how-to.md#turn-hardened-on-or-off-on-a-wio) |
+| Operate a repeater | [Initial setup](hardened/operator-guide.md#set-up-a-repeater), [approve a client](hardened/how-to.md#add-a-client) and [change modes](hardened/mode-setup.md) |
+| Understand how trust works | [A two-repeater example](hardened/start-here.md#what-does-hop-by-hop-trust-mean) and [design goals](hardened/project-goals.md) |
+| Check release readiness | [Alpha limitations](hardened/alpha-backlog.md), [bench report](hardened/five-device-test-report.md) and [release process](release/README.md) |
 
-The following references describe the underlying MeshCore protocols and tools. Signed profiles have additional restrictions. Use the mode guide for Hardened configuration.
+[FAQ](faq.md) · [All Hardened guides](hardened/readme.md) · [Operator guide](hardened/operator-guide.md)
+
+## Firmware and network operation
+
+| Task | Guide |
+| --- | --- |
+| Install or upgrade firmware | [Find the correct image](hardened/firmware-catalog.md), [check its format](release/ASSET_CONVENTIONS.md) and verify its SHA-256 against the release checksums. |
+| Compare firmware features | [MeshCore, SaveMeshcore and Hardened](hardened/meshcore-differences.md) |
+| Change forwarding limits | [Filters and airtime](hardened/operator-guide.md#filter-packets-and-manage-airtime) |
+| Investigate a problem | [Common incidents](hardened/operator-guide.md#respond-to-common-incidents) and [clock recovery](hardened/mode-setup.md#restart-and-clock-recovery) |
+| Build a specific target | [On-demand and nightly builds](https://github.com/WarDaddyLT/MeshCore-Hardened/actions/workflows/firmware-assets.yml) |
 
 ## MeshCore operation and documentation
 
 | Document | What it covers |
 | --- | --- |
 | [Baseline MeshCore CLI](cli_commands.md) | Shared commands for repeaters, room servers, and sensors, with links to Hardened overrides. |
-| [MeshCore FAQ](faq.md) | Alpha setup, compatible profiles, local trust, clock errors and delivery evidence. |
+| [MeshCore FAQ](faq.md) | Choosing a mode, outages, Public messages, device discovery, trust and troubleshooting. |
 | [Radio presets](radio_presets.md) | Upstream app preset format and the relationship between presets and configured bench parameters. |
 | [nRF52 power management](nrf52_power_management.md) | Board-specific low-voltage protection, wake sources, and shutdown diagnostics. |
 | [Build the docs locally](docs.md) | MkDocs setup, local preview, and strict link validation. |

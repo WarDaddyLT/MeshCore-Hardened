@@ -1,5 +1,7 @@
 # MeshCore Hardened operator guide
 
+[First setup](start-here.md) · [Terms explained](start-here.md#terms-you-may-see-during-setup) · [Hardware evidence](alpha-1-evidence.md)
+
 [Configure repeaters and clients by mode](mode-setup.md) · Setup, verification and rollback
 
 Start in Normal, then [provision local trust](mode-setup.md#prepare-local-trust) on every participating repeater and companion. Standard builds include Protected and Secure. Match profiles, synchronize UTC, and keep physical USB access. The [room relay](mode-setup.md#room-server-relay) uses its own pin list. Existing [F1 deployments](authenticated-flood.md) require explicit migration.
@@ -250,3 +252,45 @@ Read every returned advert part in order. `set admin.enabled off` disables the a
 ## Field checks
 
 Use [the OLED page](mode-setup.md#wio-oled-controls) to distinguish access from forwarding, and use recipient acknowledgements for private delivery. A silent relay leaves authorization unconfirmed. Verify UTC, scope, both directions of trust and the restart bound before changing policy. See [field limitations](alpha-backlog.md).
+
+## Respond to common incidents
+
+Start with the repeater that should enforce the change. Verify the full public key and keep the rule ID returned by each write. Local changes affect that repeater only. Other radios can still communicate directly or through unmanaged repeaters.
+
+### A client or repeater should lose access
+
+Open the repeater console or use [direct administrator login](mode-setup.md#direct-fallback-and-usb). Check an alternate management path before blocking a relay you use. For a client, send each line separately.
+
+```text
+rules device client <key>
+rules add deny client <key> local
+rules device client <key>
+```
+
+For a relay, substitute `repeater` for `client` on all three lines. Repeat on each affected receiving neighbour. Expect `trust=denied`. A deny overrides an allow. Simply removing a relay grant in Protected still permits valid handoffs from unlisted relays. To undo a mistaken deny, [inspect and delete the specific rule](hardened-repeater-cli.md#persistent-rules).
+
+If someone returns with a new key, verify the replacement independently. Permissions do not transfer. Check the old key’s forwarding grants and administrator permissions separately.
+
+### Unwanted traffic has no verified sender
+
+Use the repeater’s ordinary configuration CLI for the following filters. Alpha 1 cannot send filter changes through signed hops. Run `filter` first and record the current values.
+
+| Traffic | Action | What to check |
+| --- | --- | --- |
+| Stock Public group traffic | `filter public on` | This also blocks legitimate Public notices. Confirm your community has an alternate route before enabling it. |
+| Excess group text | `rules traffic category group-text limit 30` | This example caps forwarding candidates at 30 per minute across the category. Inspect `rules drops group-text` and test wanted messages. |
+| Group data or raw custom packets | `filter data on` | Check `rules drops` and confirm ordinary group text still passes. |
+
+Restore the recorded settings if wanted traffic is affected. See [filter defaults and enforced limits](repeater_filter_cli.md) and [airtime controls](#filter-packets-and-manage-airtime).
+
+### A signed message disappears after an outage
+
+Check power and radio reachability, then compare UTC, profile, named region and network ID. If traffic now enters through another repeater, check the client grant there. In Secure, verify the new neighbours in both directions and the receiving client’s final relay pin. Follow [clock recovery](mode-setup.md#restart-and-clock-recovery) if needed. Send fresh text and confirm receipt at the destination.
+
+### An administrator loses a radio
+
+[Revoke the lost key](#enroll-and-revoke-administrators) on every affected repeater using `setperm <key> 0`. Confirm removal with `get acl`. Review forwarding access separately. If an enrollment password was exposed, [rotate or clear it](#enroll-and-revoke-administrators) so it cannot grant access again in Normal.
+
+### A storage fault stops forwarding
+
+Keep the existing identity and files. Follow [policy storage recovery](hardened-repeater-cli.md#policy-storage-recovery) at the device. Inspect the last readable revision and verify the restored rules before resuming transit. A storage hold can prevent remote recovery.

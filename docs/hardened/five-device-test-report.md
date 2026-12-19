@@ -235,9 +235,11 @@ The [ten operating and menu frames](_assets/hop-oled.png) and [four recovery fra
 
 The release packager also built one target per interface or role using the local label `alpha-check`. Both UF2 and application ZIP checksums matched for the T-Echo Lite USB companion, Wio BLE companion, Wio repeater and Wio room server. These eight files are local checks from a modified worktree. No release was published.
 
+<a id="direct-administrator-clock-recovery--17-december-2026"></a>
+
 ## Direct administrator clock recovery · 17 December 2026
 
-**Setup.** Local changes on `30ba5aa` with the full applications and RF-disabled USB overlay. The test removed the experimental time-source grants. C (T-Echo Lite) explicitly paused signed messaging with `auth hop pause stock`. B (Wio L1) remained in Secure with the Locked policy. The USB host connected only C and B for the login test. The operator ran `clkreboot` over USB on B, verified the fallback date, and temporarily provisioned the lab administrator key locally. The administrator’s companion had current UTC. The [reusable exchange](../../scripts/hil/admin_clock.py) uses the ordinary companion login and CLI commands. It records counts and clocks, without message content.
+**Setup.** Local changes on `30ba5aa` with the full applications and RF-disabled USB overlay. The test removed the experimental time-source grants. C (T-Echo Lite) explicitly paused signed messaging with `auth hop pause stock`. B (Wio L1) remained in Secure with the Locked policy. The USB host connected only C and B for the login test. The operator ran `clkreboot` over USB on B, verified the fallback date, and temporarily provisioned the lab administrator key locally. The administrator’s companion had current UTC. The [reusable exchange](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/admin_clock.py) uses the ordinary companion login and CLI commands. It records counts and clocks, without message content.
 
 | Check | PASS criterion | Observation |
 |---|---|---|
@@ -271,9 +273,11 @@ The wired path was C ↔ A ↔ B ↔ E ↔ D, all in Secure. Each send required 
 
 On the failed send D issued at 1797524455. E read 1797524454 before the send and did not forward. The packet never reached B. This is consistent with future timestamp rejection, but the pre-send reading cannot establish E’s clock at verification. No clock was written for the retry. All five read 1797526247 and the new send succeeded. The original failure remains open. All five devices were left on the RF-disabled builds.
 
+<a id="bounded-clock-lead--17-december-2026"></a>
+
 ## Bounded clock lead · 17 December 2026
 
-**Setup.** Local changes on `30ba5aa` with all five devices flashed using the RF-disabled application overlay. Secure was active on the whole path. D (ThinkNode M5) sent to C (T-Echo Lite) through E, B and A (Wio L1). The [clock comparison](../../scripts/hil/five_clock.py) alternated aligned controls with E set one second behind D. Each round sent channel text, cleared the learned route for private discovery and then used the learned route for private direct text. The historical comparison above used Protected. These are separate runs with different profiles.
+**Setup.** Local changes on `30ba5aa` with all five devices flashed using the RF-disabled application overlay. Secure was active on the whole path. D (ThinkNode M5) sent to C (T-Echo Lite) through E, B and A (Wio L1). The [clock comparison](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/five_clock.py) alternated aligned controls with E set one second behind D. Each round sent channel text, cleared the learned route for private discovery and then used the learned route for private direct text. The historical comparison above used Protected. These are separate runs with different profiles.
 
 **Pass criteria.** A signed issue timestamp with the requested offset against E’s pre-send reading, observed transmissions on all three relays, matching driver counters and exactly one recipient delivery. Private traffic also requires the expected flood/direct choice and a matching acknowledgement. Clock samples taken after USB frame injection provide additional timing evidence. They cannot identify the exact instant of the firmware check.
 
@@ -297,6 +301,8 @@ All 15 sends delivered once. All ten private sends returned matching acknowledge
 
 The host realigned the clocks after testing. All five read 1797527127 at final inspection, within one second of the host. B’s temporary administrator grant remained absent. All five devices remain on the RF-disabled builds. The five-second limit was tested in native code. Physical coverage here was zero and one second of lead over USB.
 
+<a id="signed-multi-hop-clock-recovery--17-december-2026"></a>
+
 ## Signed multi-hop clock recovery · 17 December 2026
 
 Local changes on `30ba5aa`. The [clock protocol](hop-lab.md#signed-clock-recovery-v1) is a separate build from the earlier clock tolerance and zero-hop runs. The [operator procedure](mode-setup.md#signed-multi-hop-recovery) requires a configured network and region, local transit permissions and a target administrator ACL entry.
@@ -310,4 +316,4 @@ Local changes on `30ba5aa`. The [clock protocol](hop-lab.md#signed-clock-recover
 | Physical chain | T-Echo C through Wios A and B to Wio E, all Wio clocks reset. Require admin login, every relay transmission, target-only correction within five seconds, authenticated receipt, and rejection after revocation. | BLOCKED · the four boards disappeared from USB at bootloader entry. No new administrator grant was installed. |
 | Radio and stock application UI | Verify over-air timing, command availability and response presentation separately. | BLOCKED · no RF or phone application test |
 
-The ThinkNode USB BIN SHA-256 was `03398f74b115ef05c1a2ee883982d02515316f65ccd7146582904b5c0a4b74f9`. The [wired helper](../../scripts/hil/admin_clock.py) records stage and counter evidence without traffic contents. All 159 native tests, 69 Python tests and eight representative standard builds passed. The host tests exercise the production protocol and policy helpers. They do not execute the destination hardware RTC or verify the full physical exchange.
+The ThinkNode USB BIN SHA-256 was `03398f74b115ef05c1a2ee883982d02515316f65ccd7146582904b5c0a4b74f9`. The [wired helper](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/admin_clock.py) records stage and counter evidence without traffic contents. All 159 native tests, 69 Python tests and eight representative standard builds passed. The host tests exercise the production protocol and policy helpers. They do not execute the destination hardware RTC or verify the full physical exchange.

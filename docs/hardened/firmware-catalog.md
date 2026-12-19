@@ -1,8 +1,12 @@
 # Firmware catalog
 
-These are configured build targets. Standard builds include optional [F1 signed channel text](authenticated-flood.md). [Protected and Secure forwarding](mode-setup.md) are built in and require explicit activation.
+**Find your radio by role** · [Phone or Bluetooth](#bluetooth-companion-targets) · [USB](#usb-companion-targets) · [Repeater](#repeater-targets) · [Room server](#room-server-targets)
 
-The standard firmware suite covers every PlatformIO target configured for these four roles. Pick the exact board and role. Some hardware variants expose a subset of roles. The [five-board report](five-device-test-report.md) separates physical tests, compilation and configuration coverage.
+The catalog lists **430 build targets**, including different roles and interfaces for the same board. Alpha 1 has a published file for each target. Only a small subset ran on the wired bench. [Check the exact board and role tested](alpha-1-evidence.md#hardware-coverage-at-a-glance) before relying on an image.
+
+1. Choose the role above and search for your board. Match the screen, revision and connection. For example, `WioTrackerL1_companion_radio_ble` pairs with a phone and `WioTrackerL1_repeater` forwards messages.
+2. Open the [download for your role](start-here.md#choose-a-download). Match the full target name including capitalization. Check the [file format](../release/ASSET_CONVENTIONS.md) and checksum.
+3. [Set up the radio](start-here.md). Signed messaging requires explicit activation.
 
 **RAK WisMesh 1W repeater (RAK3401)** — Download `RAK_1W_repeater-<version>-<revision>.uf2` or the matching `.zip` for serial DFU. These files are byte-identical to the corresponding `RAK_3401_repeater` assets. Build locally with `pio run -e RAK_3401_repeater`.
 

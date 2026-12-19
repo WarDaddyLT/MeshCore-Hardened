@@ -1,4 +1,36 @@
-# Alpha 1 acceptance evidence · 18 December 2026
+# What has been tested in Alpha 1?
+
+**Community Alpha is for field testing.** The published files, locally compiled test builds and physical devices represent different evidence. Independent security review and over-the-air reliability testing remain [open](alpha-backlog.md). Do not rely on this Alpha as your only way to receive important notices.
+
+## Hardware coverage at a glance
+
+| Evidence | What it establishes | What remains unknown |
+| --- | --- | --- |
+| [Configured targets](firmware-catalog.md) | 430 combinations of board, role and interface are defined. A single radio can appear several times. | Whether your exact hardware revision works. |
+| [Published builds](#alpha-1-release-inventory) | All 430 targets have files in the Alpha 1 inventories. | Whether each image boots, upgrades safely or performs reliably on its board. |
+| [Downloaded files](#published-repeater-images) | Four RAK 1W and ThinkNode M5 repeater files matched their published checksums. | Runtime behaviour of those exact images. |
+| [Host simulation](five-device-test-report.md) | Software fixtures exercise routing, admission and failure cases. | Physical radio range, airtime and latency. |
+| [Five-board USB bench](five-device-test-report.md#what-ran) | Three Wio Tracker L1 Pro OLED repeaters and two USB companions ran the applications on microcontrollers. The host carried frames by cable. | Production RF, Bluetooth, mobile app and display behaviour. |
+| [Independent review](alpha-backlog.md) | The design and tests are available for scrutiny. | Independent assurance of the protocol and its implementation. |
+
+**Which board and role ran on the bench?** The companions used `LilyGo_T-Echo-Lite_companion_radio_usb` and `ThinkNode_M5_companion_radio_usb`. All three repeaters used `WioTrackerL1_repeater`. The [report](five-device-test-report.md#what-ran) records the board assignments and unverified PCB revisions. A ThinkNode companion result does not validate its repeater image. Treat any combination without specific evidence as unverified on hardware.
+
+The original five-board run recorded **30 passes and 3 failures in 33 attempts**. The three failed sends passed on a separate clock-aligned retry. The later [clock tolerance run](five-device-test-report.md#bounded-clock-lead--17-december-2026) passed 15 wired sends on a different build. These counts describe the fixtures and do not estimate field delivery rates.
+
+## Alpha 1 release inventory
+
+On 19 December 2026 the catalog and the suite target list matched the following inventories for commit `cc8150a`. Each inventory’s firmware filenames, sizes and SHA-256 values matched GitHub’s release asset metadata. This comparison used metadata for all 859 files. The [four downloaded files](#published-repeater-images) were checked separately.
+
+| Alpha 1 inventory | Unique build targets | Firmware files |
+| --- | ---: | ---: |
+| [Companion](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/download/companion-v0.1.0-alpha.1/ASSET_INVENTORY.json) | 186 | 371 |
+| [Repeater](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/download/repeater-v0.1.0-alpha.1/ASSET_INVENTORY.json) | 155 | 311 |
+| [Room server](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/download/room-server-v0.1.0-alpha.1/ASSET_INVENTORY.json) | 89 | 177 |
+| **Total** | **430** | **859** |
+
+To repeat the check, run `bash build.sh build-firmware-assets --profile suite --list` and compare the names with the unique `build_target` entries across the three inventories. Match each `filename`, `size_bytes` and `sha256` to the asset name, size and digest in the corresponding GitHub release. Multiple formats and aliases can share one target. Before installing, verify your own download against that release’s `SHA256SUMS.txt`.
+
+**Detailed evidence from 18 December 2026.** The following records include post-release checks. The build identifier and transport in each section define what the result covers.
 
 ## Published repeater images
 
@@ -24,14 +56,14 @@ These four downloaded files matched the published SHA-256 list. The RAK 1W alias
 
 Two Wio Tracker L1 OLED repeaters running the previously installed RF-disabled application overlay reported v1.18.0, build 15 Oct 2026. Both reported no subnet, local and effective Locked policy, and Secure hop mode. Serial numbers and full lab identities matched the private inventory. The installed binaries could not be tied to the current local package hashes. This exercise covers the CLI and persistent store on these devices only.
 
-The USB adapter sent the same `rules add deny client <lab-key> local` operation to each repeater using the [shared temporary-rule helper](../../scripts/hil/run.py). The disposable ThinkNode companion key started unknown on both. Pass required an independent local rule ID, the matching client and scope in the rule list, a denied decision and the same revision, identity, mode and rule after reboot. Each local deletion had to restore the initial decision. The table gives the first 12 hexadecimal digits of SHA-256 over each returned rule ID string.
+The USB adapter sent the same `rules add deny client <lab-key> local` operation to each repeater using the [shared temporary-rule helper](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/run.py). The disposable ThinkNode companion key started unknown on both. Pass required an independent local rule ID, the matching client and scope in the rule list, a denied decision and the same revision, identity, mode and rule after reboot. Each local deletion had to restore the initial decision. The table gives the first 12 hexadecimal digits of SHA-256 over each returned rule ID string.
 
 | Board | Start | Committed | After reboot | ID fingerprint before and after | Cleanup |
 | --- | --- | --- | --- | --- | --- |
 | A | 8 unknown | 9 denied | 9 denied | `f1d80ac24e30` | 10 unknown |
 | B | 19 unknown | 20 denied | 20 denied | `4c8596a431e5` | 21 unknown |
 
-**First attempt interrupted.** The USB adapter did not receive a usable write acknowledgment. A was already restored. B retained the temporary rule at revision 18. An exact match on revision, key, kind and local scope allowed targeted removal. **Rerun passed** using the CLI reply marker and a longer wait. Both repeaters remained in Secure. No RF delivery, physical outage, or remote CLI result follows from this test. The standard [four-device runner](../../scripts/hil/README.md#local-policy-and-direct-only-fixtures) starts in Normal and requires the separate controlled radio fixture.
+**First attempt interrupted.** The USB adapter did not receive a usable write acknowledgment. A was already restored. B retained the temporary rule at revision 18. An exact match on revision, key, kind and local scope allowed targeted removal. **Rerun passed** using the CLI reply marker and a longer wait. Both repeaters remained in Secure. No RF delivery, physical outage, or remote CLI result follows from this test. The standard [four-device runner](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/README.md#local-policy-and-direct-only-fixtures) starts in Normal and requires the separate controlled radio fixture.
 
 ## Host checks
 
@@ -43,7 +75,7 @@ The USB adapter sent the same `rules add deny client <lab-key> local` operation 
 
 ## Four-device coverage
 
-The [runner](../../scripts/hil/README.md) records each missing fixture as skipped. Its direct-only case measures a signed identity decision and a separate legitimate private transmission. Forwarded adverts and end-to-end application delivery have their own acceptance checks. The attached hardware consisted of three Wio OLEDs, one T-Echo Lite and one ThinkNode M5 running an RF-disabled transport. The RAK 1W and Wio e-ink fixture was unavailable. The [controlled RF matrix](physical-test-matrix.md) remains open.
+The [runner](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/README.md) records each missing fixture as skipped. Its direct-only case measures a signed identity decision and a separate legitimate private transmission. Forwarded adverts and end-to-end application delivery have their own acceptance checks. The attached hardware consisted of three Wio OLEDs, one T-Echo Lite and one ThinkNode M5 running an RF-disabled transport. The RAK 1W and Wio e-ink fixture was unavailable. The [controlled RF matrix](physical-test-matrix.md) remains open.
 
 ## Administrator checks · physical USB
 
@@ -55,7 +87,7 @@ The T-Echo Lite companion C used stock binary commands with authenticated messag
 | Same password after revocation in Protected and Locked | Each request reaches B, no admin confirmation, no new entry | Passed in both modes |
 | Revoked client retries the old password in Normal after rotation, then after clearing | Both requests reach B without restoring access | Passed in both cases |
 
-The first two write tests stopped on unexpected traffic. The second identified a delayed PATH from the companion. The [USB exchange helper](../../scripts/hil/admin_clock.py) now waits for one direct reciprocal PATH after a flooded login response and checks both driver counters. A missing path or unexpected additional command fails the exchange. The corrected administrator login observed two companion transmissions and one repeater response.
+The first two write tests stopped on unexpected traffic. The second identified a delayed PATH from the companion. The [USB exchange helper](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/scripts/hil/admin_clock.py) now waits for one direct reciprocal PATH after a flooded login response and checks both driver counters. A missing path or unexpected additional command fails the exchange. The corrected administrator login observed two companion transmissions and one repeater response.
 
 In Normal the enrolled administrator received a successful reply to a temporary rate change. The policy revision increased by one. USB restored the original rate. Both read-only and read-write roles received policy status and an explicit write refusal. The full USB policy status matched before and after each refused command. The temporary grant was revoked, password enrollment was disabled, and B reported Secure at revision 36. C removed the temporary contact and resumed its signed profile.
 
@@ -63,7 +95,7 @@ These are direct USB transport results on bench builds. They do not establish ex
 
 ## Post-release ACL regression tests
 
-The [native ACL suite](../../test/test_hardened_policy/test_repeater_acl.cpp) links the repeater’s ACL implementation and legacy contacts reader against an in-memory filesystem. It covers legacy migration, last-administrator revocation, full-key re-enrollment, corruption of the newest slot and interrupted removal at eight simulated write boundaries. After an interrupted operation the previous permission can remain active. Always verify revocation with `get acl` after reboot and repeat it if necessary.
+The [native ACL suite](https://github.com/WarDaddyLT/MeshCore-Hardened/blob/main/test/test_hardened_policy/test_repeater_acl.cpp) links the repeater’s ACL implementation and legacy contacts reader against an in-memory filesystem. It covers legacy migration, last-administrator revocation, full-key re-enrollment, corruption of the newest slot and interrupted removal at eight simulated write boundaries. After an interrupted operation the previous permission can remain active. Always verify revocation with `get acl` after reboot and repeat it if necessary.
 
 The tests also exercise USB argument echo and the Ethernet dispatcher’s status command allowlist. Physical Ethernet and Web Serial testing remain open. The USB echo change applies to builds after Alpha 1.
 
