@@ -1,5 +1,7 @@
 # Set up a handheld and approve a client
 
+[First setup](start-here.md) · [Terms explained](start-here.md#terms-you-may-see-during-setup) · [Hardware evidence](alpha-1-evidence.md)
+
 [Choose a mode](mode-setup.md) · [Set up a repeater](operator-guide.md#set-up-a-repeater) · [Clock recovery](mode-setup.md#signed-multi-hop-recovery)
 
 ## Add a client

@@ -1,25 +1,27 @@
 # MeshCore Hardened
 
-MeshCore Hardened adds optional signed messaging and **hop-by-hop trust** to MeshCore. Each repeater operator decides which local clients to admit. In Secure mode, operators also approve the neighbouring repeaters they accept messages from. Recipients can verify who signed the original message.
+MeshCore Hardened is community firmware for handheld radios, repeaters and room servers. You can use ordinary MeshCore messaging or join a group that verifies who signed each message and controls which radios can forward it.
 
-**Community Alpha** · [Download firmware](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) · [FAQ](docs/faq.md) · [Documentation](docs/readme.md)
+**Community Alpha** · [Download firmware](https://github.com/WarDaddyLT/MeshCore-Hardened/releases) · [First setup](docs/hardened/start-here.md) · [FAQ](docs/faq.md) · [All documentation](docs/readme.md)
 
-## Operating modes
+The team has tested messaging on five boards connected by USB. Over-the-air reliability and independent security review remain open. [Check the evidence for your equipment](docs/hardened/alpha-1-evidence.md).
 
-| Choose | When you want |
+## Which mode should I use?
+
+| Choose | When |
 | --- | --- |
-| **Normal** | Ordinary MeshCore messaging with existing repeater filters. |
-| **Protected** | Signed messages and approved clients at the first repeater. Valid relay handoffs need no individual approval unless denied. |
-| **Secure** | Protected features plus explicit trust in each incoming Secure repeater. Clients pin their final repeater. |
+| **Normal** | You want ordinary MeshCore messages, including Public notices. Start here if you are unsure. |
+| **Protected** | Your group signs messages and the first repeater approves each sending client. Other repeaters can forward valid signed messages without individual approval unless blocked. |
+| **Secure** | Your group also wants each repeater to approve the neighbouring repeaters it accepts messages from. |
 
-Installing Hardened leaves signed messaging opt-in. Match the mode across the route. **A client in Protected or Secure can miss ordinary Public messages.** [Read the outage FAQ](docs/faq.md#could-i-miss-an-important-public-message) before switching.
+Signed modes are optional. **You can miss ordinary Public messages in Protected or Secure.** [Plan for outages](docs/faq.md#could-i-miss-an-important-public-message) before switching.
 
 ## Get started
 
-1. [Find your board and role](docs/hardened/firmware-catalog.md) and [check the image format](docs/release/ASSET_CONVENTIONS.md).
-2. [Set up a repeater](docs/hardened/operator-guide.md#set-up-a-repeater), [handheld](docs/hardened/how-to.md#set-up-my-client) or [room server](docs/hardened/operator-guide.md#set-up-a-standalone-room-or-inspect-the-experimental-admin-room).
-3. [Choose a mode](docs/hardened/mode-setup.md), check UTC and test messages in both directions. Signed channel messages require a repeater.
+1. [Find your exact board and role](docs/hardened/firmware-catalog.md).
+2. [Set up a handheld](docs/hardened/start-here.md#use-a-handheld), [run a repeater](docs/hardened/start-here.md#run-a-repeater) or [host a room](docs/hardened/start-here.md#host-a-room).
+3. [Check that messages arrive in both directions](docs/hardened/start-here.md#check-your-first-message).
 
-**Managing a mounted repeater?** Alpha 1 supports [signed login and clock recovery](docs/hardened/mode-setup.md#signed-multi-hop-recovery) across configured relays. Plan for physical access if you need to change the signed profile.
+[MeshCore](https://github.com/meshcore-dev/MeshCore) provides radio messaging and routing. [SaveMeshcore](https://github.com/aigarslv/SaveMeshcore) adds traffic filters. Hardened adds signed messaging and [hop-by-hop trust](docs/hardened/start-here.md#what-does-hop-by-hop-trust-mean).
 
-[Operator guide](docs/hardened/operator-guide.md) · [Troubleshooting](docs/hardened/operator-guide.md#respond-to-common-incidents) · [Test results](docs/hardened/five-device-test-report.md) · [Alpha limitations](docs/hardened/alpha-backlog.md) · [Build and release guide](RELEASE.md)
+[Operator guide](docs/hardened/operator-guide.md) · [Troubleshooting](docs/hardened/operator-guide.md#respond-to-common-incidents) · [Alpha limitations](docs/hardened/alpha-backlog.md) · [Build and release guide](RELEASE.md)

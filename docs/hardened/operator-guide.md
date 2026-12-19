@@ -1,5 +1,7 @@
 # MeshCore Hardened operator guide
 
+[First setup](start-here.md) · [Terms explained](start-here.md#terms-you-may-see-during-setup) · [Hardware evidence](alpha-1-evidence.md)
+
 [Configure repeaters and clients by mode](mode-setup.md) · Setup, verification and rollback
 
 Start in Normal, then [provision local trust](mode-setup.md#prepare-local-trust) on every participating repeater and companion. Standard builds include Protected and Secure. Match profiles, synchronize UTC, and keep physical USB access. The [room relay](mode-setup.md#room-server-relay) uses its own pin list. Existing [F1 deployments](authenticated-flood.md) require explicit migration.

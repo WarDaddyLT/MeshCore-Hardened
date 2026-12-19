@@ -1,4 +1,36 @@
-# Alpha 1 acceptance evidence · 18 December 2026
+# What has been tested in Alpha 1?
+
+**Community Alpha is for field testing.** The published files, locally compiled test builds and physical devices represent different evidence. Independent security review and over-the-air reliability testing remain [open](alpha-backlog.md). Do not rely on this Alpha as your only way to receive important notices.
+
+## Hardware coverage at a glance
+
+| Evidence | What it establishes | What remains unknown |
+| --- | --- | --- |
+| [Configured targets](firmware-catalog.md) | 430 combinations of board, role and interface are defined. A single radio can appear several times. | Whether your exact hardware revision works. |
+| [Published builds](#alpha-1-release-inventory) | All 430 targets have files in the Alpha 1 inventories. | Whether each image boots, upgrades safely or performs reliably on its board. |
+| [Downloaded files](#published-repeater-images) | Four RAK 1W and ThinkNode M5 repeater files matched their published checksums. | Runtime behaviour of those exact images. |
+| [Host simulation](five-device-test-report.md) | Software fixtures exercise routing, admission and failure cases. | Physical radio range, airtime and latency. |
+| [Five-board USB bench](five-device-test-report.md#what-ran) | Three Wio Tracker L1 Pro OLED repeaters and two USB companions ran the applications on microcontrollers. The host carried frames by cable. | Production RF, Bluetooth, mobile app and display behaviour. |
+| [Independent review](alpha-backlog.md) | The design and tests are available for scrutiny. | Independent assurance of the protocol and its implementation. |
+
+**Which board and role ran on the bench?** The companions used `LilyGo_T-Echo-Lite_companion_radio_usb` and `ThinkNode_M5_companion_radio_usb`. All three repeaters used `WioTrackerL1_repeater`. The [report](five-device-test-report.md#what-ran) records the board assignments and unverified PCB revisions. A ThinkNode companion result does not validate its repeater image. Treat any combination without specific evidence as unverified on hardware.
+
+The original five-board run recorded **30 passes and 3 failures in 33 attempts**. The three failed sends passed on a separate clock-aligned retry. The later [clock tolerance run](five-device-test-report.md#bounded-clock-lead--17-december-2026) passed 15 wired sends on a different build. These counts describe the fixtures and do not estimate field delivery rates.
+
+## Alpha 1 release inventory
+
+On 19 December 2026 the catalog and the suite target list matched the following inventories for commit `cc8150a`. Each inventory’s firmware filenames, sizes and SHA-256 values matched GitHub’s release asset metadata. This comparison used metadata for all 859 files. The [four downloaded files](#published-repeater-images) were checked separately.
+
+| Alpha 1 inventory | Unique build targets | Firmware files |
+| --- | ---: | ---: |
+| [Companion](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/download/companion-v0.1.0-alpha.1/ASSET_INVENTORY.json) | 186 | 371 |
+| [Repeater](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/download/repeater-v0.1.0-alpha.1/ASSET_INVENTORY.json) | 155 | 311 |
+| [Room server](https://github.com/WarDaddyLT/MeshCore-Hardened/releases/download/room-server-v0.1.0-alpha.1/ASSET_INVENTORY.json) | 89 | 177 |
+| **Total** | **430** | **859** |
+
+To repeat the check, run `bash build.sh build-firmware-assets --profile suite --list` and compare the names with the unique `build_target` entries across the three inventories. Match each `filename`, `size_bytes` and `sha256` to the asset name, size and digest in the corresponding GitHub release. Multiple formats and aliases can share one target. Before installing, verify your own download against that release’s `SHA256SUMS.txt`.
+
+**Detailed evidence from 18 December 2026.** The following records include post-release checks. The build identifier and transport in each section define what the result covers.
 
 ## Published repeater images
 

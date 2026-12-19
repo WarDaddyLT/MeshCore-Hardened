@@ -1,6 +1,8 @@
 # MeshCore Hardened Alpha FAQ
 
-[Getting started](#which-image-do-i-install) · [Outages](#what-happens-if-the-internet-or-power-goes-out) · [Trust](#does-every-repeater-need-a-list-of-every-user) · [Troubleshooting](#why-did-a-message-disappear)
+[First setup](hardened/start-here.md) · [Terms explained](hardened/start-here.md#terms-you-may-see-during-setup) · [Hardware evidence](hardened/alpha-1-evidence.md)
+
+[Image selection](#which-image-do-i-install) · [Outages](#what-happens-if-the-internet-or-power-goes-out) · [Trust](#does-every-repeater-need-a-list-of-every-user) · [Troubleshooting](#why-did-a-message-disappear)
 
 ## Does installing Hardened automatically restrict my radio?
 
